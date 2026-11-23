@@ -1,0 +1,580 @@
+import 'dart:math';
+
+import 'package:flutter/cupertino.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/collection.dart';
+import '../../models/song.dart';
+import '../../services/yt_music_api.dart';
+import '../../services/library_store.dart';
+import '../../services/player_controller.dart';
+import '../apple_theme.dart';
+import '../nav.dart';
+import '../widgets/album_picker.dart';
+import '../widgets/aria_dialog.dart';
+import '../widgets/artwork.dart';
+import '../widgets/station_cover.dart';
+import '../widgets/track_row.dart';
+import 'now_playing.dart';
+
+final _random = Random();
+
+class CollectionScreen extends StatefulWidget {
+  const CollectionScreen({super.key, required this.collection});
+
+  final Collection collection;
+
+  @override
+  State<CollectionScreen> createState() => _CollectionScreenState();
+}
+
+class _CollectionScreenState extends State<CollectionScreen> {
+  Collection? _detail;
+  bool _loading = true;
+  String? _error;
+  Color? _accent;
+
+  @override
+  void initState() {
+    super.initState();
+    _detail = widget.collection.songs.isEmpty ? null : widget.collection;
+    _load();
+  }
+
+  Future<void> _load() async {
+    // User-made albums and imported playlists live in the library store, not on
+    // YouTube, and change while the screen is open, so they are always re-read
+    // from there.
+    if (_isLocal) {
+      final album = context.read<LibraryStore>().albumById(
+        widget.collection.id,
+      );
+      setState(() {
+        _detail = album ?? widget.collection;
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final collection = await context.read<YtMusicApi>().getCollection(
+        widget.collection,
+      );
+      if (!mounted) return;
+      setState(() {
+        // A null result means the source had nothing usable; keep the original
+        // card visible and surface a retry instead of an empty page.
+        _detail = collection;
+        _error = collection == null
+            ? 'Couldn\'t load this ${_kindLabel.toLowerCase()}.'
+            : null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Couldn\'t load this ${_kindLabel.toLowerCase()}.';
+        _loading = false;
+      });
+    }
+  }
+
+  String get _kindLabel => switch (widget.collection.kind) {
+    CollectionKind.album => 'Album',
+    CollectionKind.playlist => 'Playlist',
+    CollectionKind.chart => 'Chart',
+    CollectionKind.station => 'Station',
+  };
+
+  bool get _isGenre => widget.collection.id.startsWith('genre:');
+
+  /// Backed by the library store rather than a network fetch.
+  bool get _isLocal =>
+      widget.collection.id.startsWith('user:') ||
+      widget.collection.id.startsWith('import:');
+
+  bool get _isImport => widget.collection.id.startsWith('import:');
+
+  /// Genre tiles open a popularity chart, so the label reads as a song list
+  /// rather than a "chart" the user never picked.
+  String get _sectionLabel => _isGenre ? 'Popular songs' : _kindLabel;
+
+  void _play(Song song, List<Song> queue) {
+    context.read<PlayerController>().playSong(
+      song,
+      queue: queue,
+      label: _detail?.title,
+    );
+    openNowPlaying(context);
+  }
+
+  void _playAll() {
+    final songs = _detail?.songs ?? const <Song>[];
+    if (songs.isEmpty) return;
+    _play(songs.first, songs);
+  }
+
+  void _shuffleAll() {
+    final songs = _detail?.songs ?? const <Song>[];
+    if (songs.isEmpty) return;
+    // One call so shuffle is applied *before* the queue is loaded; toggling
+    // afterwards raced a second load and could restart or skip the song.
+    context.read<PlayerController>().playSong(
+      songs[_random.nextInt(songs.length)],
+      queue: songs,
+      label: _detail?.title,
+      shuffle: true,
+    );
+    openNowPlaying(context);
+  }
+
+  /// Apple Music's "+" means "keep this in my library". Aria has no cloud
+  /// library, so the same tap makes a local album holding these songs.
+  Future<void> _addToLibrary() async {
+    final detail = _detail;
+    if (detail == null || detail.songs.isEmpty) return;
+    final library = context.read<LibraryStore>();
+    if (_isLocal) {
+      _toast('Already in your library');
+      return;
+    }
+    if (library.albums.any((a) => a.title == detail.title)) {
+      _toast('Already in your library');
+      return;
+    }
+    final album = await library.createAlbum(
+      detail.title,
+      first: detail.songs.first,
+    );
+    for (final song in detail.songs.skip(1)) {
+      await library.addToAlbum(album.id, song);
+    }
+    if (!mounted) return;
+    _toast('Added to your library');
+  }
+
+  void _toast(String message) {
+    showCupertinoDialog<void>(
+      context: context,
+      builder: (dialogContext) => AriaDialog<void>(
+        title: message,
+        actions: [AriaDialogAction(label: 'OK')],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = _detail;
+
+    return CupertinoPageScaffold(
+      backgroundColor: AppleColors.backgroundOf(context),
+      child: CustomScrollView(
+        slivers: [
+          CupertinoSliverNavigationBar(
+            backgroundColor: AppleColors.backgroundOf(context),
+            border: null,
+            previousPageTitle: null,
+            largeTitle: Text(detail?.title ?? widget.collection.title),
+          ),
+          if (_loading && detail == null)
+            const SliverFillRemaining(
+              child: Center(child: CupertinoActivityIndicator(radius: 12)),
+            )
+          else if (_error != null && detail == null)
+            SliverFillRemaining(
+              child: StateMessage(
+                icon: CupertinoIcons.wifi_exclamationmark,
+                title: _error!,
+                onRetry: _load,
+              ),
+            )
+          else if (detail != null) ...[
+            SliverToBoxAdapter(
+              child: _Header(
+                collection: detail,
+                accent: _accent,
+                onPlay: _playAll,
+                onShuffle: _shuffleAll,
+                onAdd: _addToLibrary,
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                child: Row(
+                  children: [
+                    Text(
+                      _sectionLabel.toUpperCase(),
+                      style: AppleText.caption2(context).copyWith(
+                        letterSpacing: 0.6,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (detail.year.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        '· ${detail.year}',
+                        style: AppleText.caption2(context),
+                      ),
+                    ],
+                    const Spacer(),
+                    if (detail.songs.isNotEmpty)
+                      Text(
+                        '${detail.songs.length} songs',
+                        style: AppleText.caption2(context),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (detail.songs.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: StateMessage(
+                  icon: CupertinoIcons.music_note_list,
+                  title: _isImport ? 'No songs matched' : 'This album is empty',
+                  message: _isImport
+                      ? 'Nothing from this playlist could be found in the '
+                            'catalogue. Try importing it again later.'
+                      : 'Tap ⋯ on any song and choose Add to Album…',
+                ),
+              )
+            else
+              SliverList.builder(
+                itemCount: detail.songs.length,
+                itemBuilder: (context, i) {
+                  final song = detail.songs[i];
+                  return TrackRow(
+                    song: song,
+                    index: i + 1,
+                    showArt: false,
+                    isCurrent: context.watch<PlayerController>().isCurrent(
+                      song,
+                    ),
+                    onTap: () => _play(song, detail.songs),
+                    onMore: () => _songActions(song, detail.songs),
+                  );
+                },
+              ),
+            SliverToBoxAdapter(
+              child: SizedBox(height: context.overlayInset + 24),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _songActions(Song song, List<Song> queue) {
+    final library = context.read<LibraryStore>();
+    final player = context.read<PlayerController>();
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (sheetContext) => CupertinoActionSheet(
+        title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        message: Text(
+          song.artist,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              library.toggleFavourite(song);
+            },
+            child: Text(
+              library.isFavourite(song)
+                  ? 'Remove from Favourites'
+                  : 'Add to Favourites',
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              showAddToAlbum(context, song);
+            },
+            child: const Text('Add to Album…'),
+          ),
+          if (widget.collection.id.startsWith('user:'))
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () {
+                Navigator.of(sheetContext).pop();
+                library.removeFromAlbum(widget.collection.id, song);
+                _load();
+              },
+              child: const Text('Remove from Album'),
+            ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              player.enqueue(song, nextUp: true);
+            },
+            child: const Text('Play Next'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              player.playSong(song, queue: queue, label: _detail?.title);
+              openNowPlaying(context);
+            },
+            child: const Text('Play Now'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(sheetContext).pop(),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatefulWidget {
+  const _Header({
+    required this.collection,
+    required this.accent,
+    required this.onPlay,
+    required this.onShuffle,
+    required this.onAdd,
+  });
+
+  final Collection collection;
+  final Color? accent;
+  final VoidCallback onPlay;
+  final VoidCallback onShuffle;
+  final VoidCallback onAdd;
+
+  @override
+  State<_Header> createState() => _HeaderState();
+}
+
+class _HeaderState extends State<_Header> {
+  Color? _extracted;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The accent is tuned for the ambient appearance, so a light/dark switch
+    // has to re-sample the artwork. This cannot run in initState: reading the
+    // theme there would touch an inherited widget too early.
+    _extract();
+  }
+
+  Brightness? _paletteBrightness;
+
+  Future<void> _extract() async {
+    if (widget.collection.imageUrl.isEmpty) return;
+    final brightness = context.brightness;
+    if (_paletteBrightness == brightness && _extracted != null) return;
+    _paletteBrightness = brightness;
+    final color = await ArtworkPalette.fromUrl(
+      widget.collection.imageUrl,
+      brightness,
+    );
+    if (!mounted) return;
+    setState(() => _extracted = color);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.collection;
+    final tint = widget.accent ?? _extracted;
+    final isDark = context.isDark;
+
+    return Stack(
+      clipBehavior: Clip.hardEdge,
+      children: [
+        // One wash only: blurred artwork that dissolves into the page, with a
+        // short accent tint at the top. Painting a second gradient under the
+        // backdrop is what produced the muddy band halfway down the header.
+        Positioned.fill(
+          child: c.imageUrl.isEmpty
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        (tint ?? AppleColors.groupedOf(context)).withValues(
+                          alpha: isDark ? 0.55 : 0.35,
+                        ),
+                        AppleColors.backgroundOf(context),
+                      ],
+                    ),
+                  ),
+                )
+              : ArtworkBackdrop(
+                  imageUrl: c.imageUrl,
+                  blurSigma: 70,
+                  opacity: isDark ? 0.72 : 0.8,
+                  tint: tint,
+                  tintAlpha: isDark ? 0.45 : 0.3,
+                  fadeToBackground: true,
+                ),
+        ),
+        Padding(
+          // A little headroom above the artwork so it does not butt up against
+          // the navigation bar's large title.
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: c.kind == CollectionKind.station && c.imageUrl.isEmpty
+                    ? Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(
+                                0xFF000000,
+                              ).withValues(alpha: 0.22),
+                              blurRadius: 18,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: const StationCover(size: 216, radius: 10),
+                      )
+                    : AlbumArt(
+                        imageUrl: c.imageUrl,
+                        size: 216,
+                        radius: 10,
+                        shadow: true,
+                      ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                c.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppleText.title2(
+                  context,
+                ).copyWith(fontSize: 24, letterSpacing: 0.2),
+              ),
+              if (c.subtitle.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  c.subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppleText.subhead(context).copyWith(
+                    color: AppleColors.brandOf(context),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  _RoundAction(
+                    icon: CupertinoIcons.shuffle,
+                    label: 'Shuffle',
+                    onTap: widget.onShuffle,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: _PlayPill(onTap: widget.onPlay)),
+                  const SizedBox(width: 12),
+                  _RoundAction(
+                    icon: CupertinoIcons.add,
+                    label: 'Add to Library',
+                    onTap: widget.onAdd,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Circular outline button used either side of the Play pill.
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(46, 46),
+      pressedOpacity: 0.5,
+      onPressed: onTap,
+      // The heading already names the collection, so the label is only read
+      // out by assistive tech.
+      child: Semantics(
+        label: label,
+        button: true,
+        child: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppleColors.fillOf(context),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 20, color: AppleColors.brandOf(context)),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayPill extends StatelessWidget {
+  const _PlayPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = AppleColors.labelOf(context);
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      pressedOpacity: 0.6,
+      onPressed: onTap,
+      child: Container(
+        height: 46,
+        decoration: BoxDecoration(
+          color: AppleColors.groupedElevatedOf(context),
+          borderRadius: BorderRadius.circular(23),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF000000).withValues(alpha: 0.08),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        alignment: Alignment.center,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(CupertinoIcons.play_fill, size: 17, color: foreground),
+            const SizedBox(width: 7),
+            Text(
+              'Play',
+              style: AppleText.headline(context).copyWith(color: foreground),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

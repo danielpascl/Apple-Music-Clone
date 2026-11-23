@@ -1,0 +1,212 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show ThemeMode;
+import 'package:just_audio_background/just_audio_background.dart';
+import 'package:provider/provider.dart';
+
+import 'services/app_settings.dart';
+import 'services/regions.dart';
+import 'services/yt_music_api.dart';
+import 'services/library_store.dart';
+import 'services/player_controller.dart';
+import 'services/search_router.dart';
+import 'services/taste_profile.dart';
+import 'ui/apple_theme.dart';
+import 'ui/root_shell.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Release builds draw Flutter's grey box for any error inside build, which
+  // reads as a dead screen. Say what happened instead.
+  ErrorWidget.builder = (details) => _BuildFailure(details: details);
+
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.aria.player.playback',
+      androidNotificationChannelName: 'Playback',
+      androidNotificationOngoing: true,
+    ).timeout(const Duration(seconds: 5));
+  } catch (e) {
+    debugPrint('Background audio unavailable: $e');
+  }
+
+  // Resolving the market before the first frame stops Home from fetching one
+  // set of charts and instantly discarding it for another.
+  final settings = AppSettings();
+  await settings.load(
+    deviceRegion: deviceRegion(),
+    deviceLanguage: deviceLanguage(),
+  );
+
+  runApp(AriaApp(settings: settings));
+}
+
+/// Shown wherever a widget fails to build in release mode.
+class _BuildFailure extends StatelessWidget {
+  const _BuildFailure({required this.details});
+
+  final FlutterErrorDetails details;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: const Color(0xFF1C1C1E),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  CupertinoIcons.exclamationmark_triangle,
+                  color: Color(0xFFEB5545),
+                  size: 30,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'This screen could not be drawn',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Color(0xFFF2F2F7),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  details.exceptionAsString(),
+                  textAlign: TextAlign.center,
+                  maxLines: 6,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF8E8E93),
+                    fontSize: 12,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The device's own market, used whenever the user has not pinned one.
+String deviceRegion() {
+  final code = WidgetsBinding.instance.platformDispatcher.locale.countryCode;
+  if (code == null || code.isEmpty) return 'US';
+  final upper = code.toUpperCase();
+  // Only trust markets YouTube actually publishes charts for.
+  final known = ariaRegions.any((entry) => entry.$1 == upper);
+  return known ? upper : 'US';
+}
+
+/// The device's own language, kept only when YouTube Music supports it.
+String deviceLanguage() {
+  final code = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
+  final lower = code.toLowerCase();
+  final known = ariaLanguages.any((entry) => entry.$1 == lower);
+  return known ? lower : 'en';
+}
+
+class AriaApp extends StatefulWidget {
+  const AriaApp({super.key, required this.settings});
+
+  final AppSettings settings;
+
+  @override
+  State<AriaApp> createState() => _AriaAppState();
+}
+
+class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
+  late final AppSettings _settings;
+  late final LibraryStore _library;
+  late final YtMusicApi _api;
+  late Brightness _platformBrightness;
+
+  @override
+  void initState() {
+    super.initState();
+    _settings = widget.settings..syncDeviceRegion(deviceRegion());
+    _library = LibraryStore()..load();
+    _api = YtMusicApi(country: _settings.region, language: _settings.language);
+    _library.addListener(_syncTaste);
+    _syncTaste();
+    _settings.addListener(_syncRegion);
+    _platformBrightness =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _syncRegion() {
+    final want = _settings.regionAuto ? deviceRegion() : _settings.region;
+    if (_api.country != want) _api.country = want;
+    final lang = _settings.languageAuto ? deviceLanguage() : _settings.language;
+    if (_api.language != lang) _api.language = lang;
+  }
+
+  /// Keeps the discovery seeds current. Rebuilding the profile is cheap, and
+  /// Home only refetches when the resulting signature actually changed.
+  void _syncTaste() {
+    _api.taste = TasteProfile.from(
+      favourites: _library.favourites,
+      recents: _library.recents,
+    );
+  }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_syncRegion);
+    _library.removeListener(_syncTaste);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    setState(() {
+      _platformBrightness =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    });
+  }
+
+  Brightness get _effectiveBrightness => switch (_settings.themeMode) {
+    ThemeMode.light => Brightness.light,
+    ThemeMode.dark => Brightness.dark,
+    ThemeMode.system => _platformBrightness,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppSettings>.value(value: _settings),
+        ChangeNotifierProvider<LibraryStore>.value(value: _library),
+        Provider<YtMusicApi>.value(value: _api),
+        ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
+        ChangeNotifierProvider<PlayerController>(
+          create: (ctx) {
+            final player = PlayerController(api: ctx.read<YtMusicApi>())
+              ..bind();
+            return player;
+          },
+        ),
+      ],
+      child: Consumer<AppSettings>(
+        builder: (context, settings, _) => CupertinoApp(
+          title: 'Apple Music',
+          debugShowCheckedModeBanner: false,
+          theme: _effectiveBrightness == Brightness.dark
+              ? AriaTheme.dark()
+              : AriaTheme.light(),
+          home: const RootShell(),
+        ),
+      ),
+    );
+  }
+}

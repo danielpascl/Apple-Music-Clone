@@ -1,0 +1,552 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../models/collection.dart';
+import '../models/song.dart';
+import 'yt_audio_source.dart';
+import 'yt_music_api.dart';
+
+enum RepeatMode { off, all, one }
+
+/// Computes the playback order for a queue.
+///
+/// [anchor] — the song that must keep playing — is always preserved: when
+/// [shuffle] is on it moves to the front and the rest are randomised, otherwise
+/// the original queue order is kept and the anchor stays where it was.
+///
+/// This lives outside [PlayerController] so the ordering rules can be tested
+/// without touching the native audio player.
+List<Song> buildPlaybackOrder({
+  required List<Song> queue,
+  required bool shuffle,
+  Song? anchor,
+  Random? random,
+}) {
+  if (queue.isEmpty) return <Song>[];
+  if (!shuffle) return List<Song>.from(queue);
+  // A song that is not part of the queue cannot be preserved; fall back to the
+  // head so the order still holds exactly the queued songs.
+  final keep = anchor != null && queue.any((s) => s.id == anchor.id)
+      ? anchor
+      : queue.first;
+  final rest = queue.where((s) => s.id != keep.id).toList()
+    ..shuffle(random ?? Random());
+  return <Song>[keep, ...rest];
+}
+
+/// True when both lists hold exactly the same songs in exactly the same order.
+bool hasSameSongOrder(List<Song> a, List<Song> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].id != b[i].id) return false;
+  }
+  return true;
+}
+
+/// Owns the single [AudioPlayer] and every queue / transport operation.
+///
+/// The queue is published to the player as one [ConcatenatingAudioSource] of
+/// lazily-resolved [YtAudioSource]s, so skipping never re-resolves the whole
+/// list and each stream URL is only fetched when its bytes are needed.
+///
+/// Position updates are throttled before notifying listeners — the raw
+/// `positionStream` ticks many times a second during playback, which would
+/// otherwise rebuild the widget tree on every tick.
+class PlayerController extends ChangeNotifier {
+  PlayerController({required YtMusicApi api, AudioPlayer? player})
+    : _api = api,
+      _player = player ?? AudioPlayer();
+
+  final YtMusicApi _api;
+  final AudioPlayer _player;
+  final _random = Random();
+
+  final _queue = <Song>[];
+  List<Song> _order = <Song>[];
+  ConcatenatingAudioSource? _concat;
+
+  int _index = -1;
+  bool _loading = false;
+  bool _reordering = false;
+  int _loadToken = 0;
+  bool _completed = false;
+  String? _error;
+  bool _shuffle = false;
+  RepeatMode _repeat = RepeatMode.off;
+  double _volume = 1;
+  String? _sourceLabel;
+
+  Timer? _tickThrottle;
+  StreamSubscription<PlayerState>? _stateSub;
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<int?>? _indexSub;
+
+  /// Raw (unshuffled) queue.
+  List<Song> get queue => List.unmodifiable(_queue);
+
+  /// Playback order — equals [queue] unless shuffle is on.
+  List<Song> get order => List.unmodifiable(_order);
+
+  Song? get current {
+    final list = _order.isEmpty ? _queue : _order;
+    if (_index < 0 || _index >= list.length) return null;
+    return list[_index];
+  }
+
+  int get currentIndex => _index;
+  bool get isLoading => _loading;
+  String? get error => _error;
+  bool get isPlaying => _player.playing;
+  bool get hasQueue => _queue.isNotEmpty;
+  bool get shuffleEnabled => _shuffle;
+  RepeatMode get repeatMode => _repeat;
+  double get volume => _volume;
+  String? get sourceLabel => _sourceLabel;
+
+  Duration get position => _player.position;
+  Duration? get duration => _player.duration ?? current?.duration;
+
+  double get progress {
+    final total = duration?.inMilliseconds ?? 0;
+    if (total <= 0) return 0;
+    return (position.inMilliseconds / total).clamp(0.0, 1.0);
+  }
+
+  bool isCurrent(Song song) => current?.id == song.id;
+
+  // ---------------------------------------------------------------------------
+  // Lifecycle
+  // ---------------------------------------------------------------------------
+
+  void bind() {
+    _stateSub ??= _player.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed) {
+        // `completed` keeps firing while the player sits at the end of the
+        // source, so only react to the transition into it.
+        if (!_completed) {
+          _completed = true;
+          _handleCompletion();
+        }
+      } else {
+        _completed = false;
+      }
+      _notifyThrottled(immediate: true);
+    });
+
+    _positionSub ??= _player.positionStream.listen((_) => _notifyThrottled());
+
+    _indexSub ??= _player.currentIndexStream.listen((index) {
+      // While a load or a live reorder is in flight the platform reports the
+      // indices of a half-built list; ignore those so [_index] cannot drift
+      // away from [_order].
+      if (_loading || _reordering) return;
+      if (index != null && index >= 0 && index < _order.length) {
+        _index = index;
+        _notifyThrottled(immediate: true);
+      }
+    });
+
+    _player.setVolume(_volume);
+  }
+
+  void _notifyThrottled({bool immediate = false}) {
+    if (immediate) {
+      _tickThrottle?.cancel();
+      _tickThrottle = null;
+      notifyListeners();
+      return;
+    }
+    if (_tickThrottle?.isActive ?? false) return;
+    _tickThrottle = Timer(const Duration(milliseconds: 240), notifyListeners);
+  }
+
+  void _handleCompletion() {
+    if (_order.isEmpty) return;
+    if (_repeat == RepeatMode.one) {
+      _player.seek(Duration.zero);
+      _player.play();
+      return;
+    }
+    if (_repeat == RepeatMode.all) {
+      _player.seek(Duration.zero, index: 0);
+      _player.play();
+      return;
+    }
+    _player.pause();
+    _player.seek(Duration.zero, index: max(0, min(_index, _order.length - 1)));
+    _notifyThrottled(immediate: true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Queue
+  // ---------------------------------------------------------------------------
+
+  Future<void> playSong(
+    Song song, {
+    List<Song>? queue,
+    String? label,
+    bool? shuffle,
+  }) async {
+    final list = (queue == null || queue.isEmpty)
+        ? <Song>[song]
+        : List<Song>.from(queue);
+    if (!list.any((s) => s.id == song.id)) list.insert(0, song);
+
+    // Tapping a row while its list is already the live queue (the Queue view,
+    // or the same track list playing now) should just jump to that row.
+    // Rebuilding would reshuffle the order and re-resolve the stream, which is
+    // what made playback appear to change tracks on its own.
+    final sameOrder =
+        !_loading &&
+        _concat != null &&
+        (shuffle == null || shuffle == _shuffle) &&
+        hasSameSongOrder(list, _order);
+    if (sameOrder) {
+      _index = list.indexWhere((s) => s.id == song.id);
+      _sourceLabel = label ?? _sourceLabel;
+      await _player.seek(Duration.zero, index: _index);
+      await _player.play();
+      _prefetchNext();
+      _notifyThrottled(immediate: true);
+      return;
+    }
+
+    if (shuffle != null) _shuffle = shuffle;
+    _queue
+      ..clear()
+      ..addAll(list);
+    _sourceLabel = label;
+    _rebuildOrder(anchor: song);
+    await _load(current ?? song);
+  }
+
+  Future<void> playCollection(Collection collection) async {
+    _loading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final resolved = await _api.getCollection(collection);
+      final songs = resolved?.songs ?? const <Song>[];
+      if (songs.isEmpty) {
+        _error = 'Nothing to play in ${collection.title}';
+        _loading = false;
+        notifyListeners();
+        return;
+      }
+      _loading = false;
+      await playSong(songs.first, queue: songs, label: collection.title);
+    } catch (e) {
+      _loading = false;
+      _error = 'Could not load ${collection.title}';
+      notifyListeners();
+    }
+  }
+
+  Future<void> enqueue(Song song, {bool nextUp = false}) async {
+    if (_queue.any((s) => s.id == song.id)) return;
+    _queue.add(song);
+
+    final concat = _concat;
+    if (concat == null || _order.isEmpty) {
+      _notifyThrottled(immediate: true);
+      return;
+    }
+
+    final at = nextUp ? min(_index + 1, _order.length) : _order.length;
+    _order.insert(at, song);
+    try {
+      await concat.insert(at, YtAudioSource(song: song, api: _api));
+    } catch (e, st) {
+      debugPrint('Aria: could not enqueue ${song.id}: $e\n$st');
+    }
+    _notifyThrottled(immediate: true);
+  }
+
+  Future<void> removeAt(int index) async {
+    if (index < 0 || index >= _order.length) return;
+    final wasPlaying = _player.playing;
+    final song = _order[index];
+    final removingCurrent = index == _index;
+
+    _order.removeAt(index);
+    _queue.removeWhere((s) => s.id == song.id);
+
+    if (_order.isEmpty) {
+      await _player.stop();
+      _concat = null;
+      _index = -1;
+      _notifyThrottled(immediate: true);
+      return;
+    }
+
+    if (removingCurrent) {
+      _index = min(index, _order.length - 1);
+      await _load(_order[_index], autoPlay: wasPlaying);
+      return;
+    }
+
+    if (index < _index) _index--;
+    try {
+      await _concat?.removeAt(index);
+    } catch (e, st) {
+      debugPrint('Aria: could not remove queue item: $e\n$st');
+    }
+    _notifyThrottled(immediate: true);
+  }
+
+  /// Builds [_order] from [_queue] and keeps [_index] on [anchor].
+  void _rebuildOrder({Song? anchor}) {
+    if (_queue.isEmpty) {
+      _order = <Song>[];
+      _index = -1;
+      return;
+    }
+    final keep =
+        anchor ??
+        (_index >= 0 && _index < _order.length ? _order[_index] : null) ??
+        (_index >= 0 && _index < _queue.length ? _queue[_index] : null);
+    _order = buildPlaybackOrder(
+      queue: _queue,
+      shuffle: _shuffle,
+      anchor: keep,
+      random: _random,
+    );
+    final at = keep == null ? -1 : _order.indexWhere((s) => s.id == keep.id);
+    _index = at >= 0 ? at : 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Transport
+  // ---------------------------------------------------------------------------
+
+  Future<void> _load(
+    Song song, {
+    Duration? position,
+    bool autoPlay = true,
+  }) async {
+    final token = ++_loadToken;
+    _loading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      // Resolve the first URL up front so an unavailable track surfaces as a
+      // readable error instead of a silent failure inside the byte proxy.
+      final url = await _api.streamUrl(song);
+      if (token != _loadToken) return;
+      if (url == null || url.isEmpty) {
+        _error = 'This track is unavailable';
+        _loading = false;
+        notifyListeners();
+        return;
+      }
+
+      final songs = _order.isEmpty ? <Song>[song] : _order;
+      final sources = <AudioSource>[
+        for (final s in songs) YtAudioSource(song: s, api: _api),
+      ];
+      final concat = ConcatenatingAudioSource(children: sources);
+      _concat = concat;
+
+      final index = (_index < 0 || _index >= sources.length) ? 0 : _index;
+      _index = index;
+
+      await _player.setAudioSource(
+        concat,
+        initialIndex: index,
+        initialPosition: position ?? Duration.zero,
+      );
+      // A newer load superseded this one while the platform was loading.
+      if (token != _loadToken) return;
+
+      _loading = false;
+      notifyListeners();
+
+      if (autoPlay) await _player.play();
+      _prefetchNext();
+    } catch (e, st) {
+      debugPrint('Aria: playback failed for ${song.id}: $e\n$st');
+      if (token != _loadToken) return;
+      _loading = false;
+      _error = 'Playback failed';
+      notifyListeners();
+    }
+  }
+
+  /// Resolves the URLs of the next few tracks in the background so the gap
+  /// between tracks stays short.
+  void _prefetchNext() {
+    if (_order.isEmpty) return;
+    final upcoming = <Song>[];
+    for (var step = 1; step <= 3; step++) {
+      final i = _index + step;
+      if (i >= _order.length) break;
+      upcoming.add(_order[i]);
+    }
+    if (upcoming.isNotEmpty) _api.prefetch(upcoming);
+  }
+
+  Future<void> toggle() async {
+    if (current == null) return;
+    if (_player.playing) {
+      await _player.pause();
+    } else {
+      if (_player.processingState == ProcessingState.completed) {
+        await _player.seek(Duration.zero);
+      }
+      await _player.play();
+    }
+    _notifyThrottled(immediate: true);
+  }
+
+  Future<void> next({bool auto = false}) async {
+    if (_order.length < 2) {
+      if (auto) await _player.pause();
+      await _player.seek(Duration.zero);
+      return;
+    }
+    if (_player.hasNext) {
+      await _player.seekToNext();
+    } else {
+      await _player.seek(Duration.zero, index: 0);
+    }
+    _notifyThrottled(immediate: true);
+  }
+
+  Future<void> previous() async {
+    if (_order.length < 2) {
+      await _player.seek(Duration.zero);
+      return;
+    }
+    if (_player.position.inSeconds > 4) {
+      await _player.seek(Duration.zero);
+      return;
+    }
+    if (_player.hasPrevious) {
+      await _player.seekToPrevious();
+    } else {
+      await _player.seek(Duration.zero, index: _order.length - 1);
+    }
+    _notifyThrottled(immediate: true);
+  }
+
+  Future<void> seek(Duration target) async {
+    final total = duration;
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (total != null && target > total ? total : target);
+    await _player.seek(clamped);
+    _notifyThrottled(immediate: true);
+  }
+
+  Future<void> seekToFraction(double fraction) async {
+    final total = duration;
+    if (total == null || total.inMilliseconds <= 0) return;
+    final ms = (total.inMilliseconds * fraction.clamp(0.0, 1.0)).round();
+    await seek(Duration(milliseconds: ms));
+  }
+
+  Future<void> setVolume(double value) async {
+    _volume = value.clamp(0.0, 1.0);
+    await _player.setVolume(_volume);
+    notifyListeners();
+  }
+
+  /// Toggles shuffle without tearing down the audio source.
+  ///
+  /// The old implementation rebuilt Aria's order and then called [_load], which
+  /// recreated the whole `ConcatenatingAudioSource` and re-resolved the stream
+  /// URL. The song that was playing could be lost in the process, so the
+  /// current track audibly jumped. Instead we now keep the source alive and
+  /// reorder its children with [ConcatenatingAudioSource.move] — the platform
+  /// keeps playing the same item while its queue position changes.
+  Future<void> setShuffle(bool value) async {
+    if (_shuffle == value) return;
+
+    final anchor = current;
+    final wasPlaying = _player.playing;
+    final resumeAt = _player.position;
+
+    _shuffle = value;
+    _rebuildOrder(anchor: anchor);
+
+    final concat = _concat;
+    if (anchor == null || _order.isEmpty) {
+      _notifyThrottled(immediate: true);
+      return;
+    }
+    // A load that is still running already snapshotted the previous order, so
+    // it has to be restarted for the new order to actually be played.
+    if (_loading || concat == null || concat.children.length != _order.length) {
+      await _load(anchor, position: resumeAt, autoPlay: wasPlaying);
+      return;
+    }
+
+    _reordering = true;
+    var live = <String>[
+      for (final child in concat.children)
+        child is YtAudioSource ? child.song.id : '',
+    ];
+    try {
+      for (var target = 0; target < _order.length; target++) {
+        final desired = _order[target].id;
+        final from = live.indexOf(desired);
+        if (from < 0 || from == target) continue;
+        await concat.move(from, target);
+        live = live..insert(target, live.removeAt(from));
+      }
+      _index = _order.indexWhere((s) => s.id == anchor.id);
+      if (_index < 0) _index = 0;
+    } catch (e, st) {
+      debugPrint('Aria: live reorder failed, reloading: $e\n$st');
+      _reordering = false;
+      await _load(anchor, position: resumeAt, autoPlay: wasPlaying);
+      return;
+    } finally {
+      _reordering = false;
+    }
+
+    if (wasPlaying && !_player.playing) await _player.play();
+    _prefetchNext();
+    _notifyThrottled(immediate: true);
+  }
+
+  void cycleRepeat() {
+    switch (_repeat) {
+      case RepeatMode.off:
+        _repeat = RepeatMode.all;
+        break;
+      case RepeatMode.all:
+        _repeat = RepeatMode.one;
+        break;
+      case RepeatMode.one:
+        _repeat = RepeatMode.off;
+        break;
+    }
+    _player.setLoopMode(switch (_repeat) {
+      RepeatMode.off => LoopMode.off,
+      RepeatMode.all => LoopMode.all,
+      RepeatMode.one => LoopMode.one,
+    });
+    notifyListeners();
+  }
+
+  void clearError() {
+    if (_error == null) return;
+    _error = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _tickThrottle?.cancel();
+    _stateSub?.cancel();
+    _positionSub?.cancel();
+    _indexSub?.cancel();
+    _player.dispose();
+    super.dispose();
+  }
+}

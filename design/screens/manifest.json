@@ -1,0 +1,594 @@
+{
+ "Account Settings": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Account_Settings\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Account_Settings\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Account_Settings\\03.png",
+   "w": 402,
+   "h": 874
+  }
+ ],
+ "Album": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\03.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\04.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\05.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\06.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\07.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\08.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\09.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\10.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\11.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Album\\12.png",
+   "w": 402,
+   "h": 874
+  }
+ ],
+ "Artist": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Artist\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Artist\\02.png",
+   "w": 394,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Artist\\03.png",
+   "w": 394,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Artist\\04.png",
+   "w": 394,
+   "h": 852
+  }
+ ],
+ "Control Center": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\03.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\04.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\05.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\06.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\07.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\08.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\09.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\10.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\11.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\12.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\13.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\14.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Control_Center\\15.png",
+   "w": 402,
+   "h": 874
+  }
+ ],
+ "Home": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Home\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Home\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Home\\03.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Home\\04.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Home\\05.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Home\\06.png",
+   "w": 402,
+   "h": 874
+  }
+ ],
+ "Library": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\03.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\04.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\05.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\06.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\07.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\08.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\09.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\10.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\11.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\12.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\13.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\14.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Library\\15.png",
+   "w": 402,
+   "h": 874
+  }
+ ],
+ "New": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\03.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\04.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\05.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\06.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\07.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\08.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\09.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\New\\10.png",
+   "w": 402,
+   "h": 874
+  }
+ ],
+ "Now Playing": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\01.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\02.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\03.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\04.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\05.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\06.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\07.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\08.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\09.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\10.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\11.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\12.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\13.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\14.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\15.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\16.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\17.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\18.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\19.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\20.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\21.png",
+   "w": 392,
+   "h": 852
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\22.png",
+   "w": 436,
+   "h": 902
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\23.png",
+   "w": 436,
+   "h": 902
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\24.png",
+   "w": 436,
+   "h": 902
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\25.png",
+   "w": 440,
+   "h": 906
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Now_Playing\\26.png",
+   "w": 440,
+   "h": 906
+  }
+ ],
+ "Playlist": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Playlist\\01.png",
+   "w": 402,
+   "h": 864
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Playlist\\02.png",
+   "w": 402,
+   "h": 864
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Playlist\\03.png",
+   "w": 402,
+   "h": 864
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Playlist\\04.png",
+   "w": 402,
+   "h": 864
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Playlist\\05.png",
+   "w": 402,
+   "h": 864
+  }
+ ],
+ "Search": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\03.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\04.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\05.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\06.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\07.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\08.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\09.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\10.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\11.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Search\\12.png",
+   "w": 402,
+   "h": 874
+  }
+ ],
+ "Subsription Offer": [
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Subsription_Offer\\01.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Subsription_Offer\\02.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Subsription_Offer\\03.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Subsription_Offer\\04.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Subsription_Offer\\05.png",
+   "w": 402,
+   "h": 874
+  },
+  {
+   "file": "C:\\dev\\aria\\design\\screens\\Subsription_Offer\\06.png",
+   "w": 402,
+   "h": 874
+  }
+ ]
+}

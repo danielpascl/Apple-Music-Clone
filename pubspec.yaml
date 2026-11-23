@@ -1,0 +1,34 @@
+name: aria
+description: Apple Music style player.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.9.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  just_audio: ^0.9.46
+  just_audio_background: ^0.0.1-beta.17
+  audio_session: ^0.1.25
+  http: ^1.2.2
+  cached_network_image: ^3.4.1
+  provider: ^6.1.2
+  shared_preferences: ^2.3.3
+  palette_generator: ^0.3.3+3
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+dependency_overrides:
+  path_provider_android: 2.2.23
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo_light.png
+    - assets/logo_dark.png
