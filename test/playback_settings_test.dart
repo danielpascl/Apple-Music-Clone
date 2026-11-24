@@ -52,4 +52,38 @@ void main() {
     expect(settings.playbackSpeed, 2.0);
     expect(settings.crossfadeSeconds, 0);
   });
+
+  test('lyrics extras start off and survive a relaunch', () async {
+    final first = AppSettings();
+    await first.load();
+    expect(first.lyricsTranslation, isEmpty);
+    expect(first.lyricsRomanization, isFalse);
+    expect(first.wantsLyricsExtras, isFalse);
+    expect(first.lyricsExtrasLabel, 'Original');
+
+    await first.setLyricsTranslation('id');
+    await first.setLyricsRomanization(true);
+    expect(first.wantsLyricsExtras, isTrue);
+
+    final second = AppSettings();
+    await second.load();
+
+    expect(second.lyricsTranslation, 'id');
+    expect(second.lyricsRomanization, isTrue);
+    expect(second.lyricsTranslationLabel, 'Bahasa Indonesia');
+    expect(second.lyricsExtrasLabel, 'Bahasa Indonesia · Romanized');
+  });
+
+  test('turning both extras off stops the lyrics pane asking the network', () async {
+    final settings = AppSettings();
+    await settings.load();
+    await settings.setLyricsTranslation('ja');
+    await settings.setLyricsRomanization(true);
+
+    await settings.setLyricsTranslation('');
+    await settings.setLyricsRomanization(false);
+
+    expect(settings.wantsLyricsExtras, isFalse);
+    expect(settings.lyricsExtrasLabel, 'Original');
+  });
 }

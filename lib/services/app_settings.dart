@@ -14,6 +14,8 @@ class AppSettings extends ChangeNotifier {
   static const _languageAutoKey = 'aria.languageAuto';
   static const _lyricsScriptKey = 'aria.lyricsScript';
   static const _lyricsOffsetKey = 'aria.lyricsOffset';
+  static const _lyricsTranslationKey = 'aria.lyricsTranslation';
+  static const _lyricsRomanizationKey = 'aria.lyricsRomanization';
   static const _playbackSpeedKey = 'aria.playbackSpeed';
   static const _crossfadeKey = 'aria.crossfade';
 
@@ -25,6 +27,8 @@ class AppSettings extends ChangeNotifier {
   bool _languageAuto = true;
   String _lyricsScript = 'auto';
   int _lyricsOffsetMs = 0;
+  String _lyricsTranslation = '';
+  bool _lyricsRomanization = false;
   double _playbackSpeed = 1;
   int _crossfadeSeconds = 0;
 
@@ -53,6 +57,15 @@ class AppSettings extends ChangeNotifier {
   int get lyricsOffsetMs => _lyricsOffsetMs;
 
   Duration get lyricsOffset => Duration(milliseconds: _lyricsOffsetMs);
+
+  /// Language to translate lyrics into; empty leaves the words alone.
+  String get lyricsTranslation => _lyricsTranslation;
+
+  /// Whether to spell out lyrics written in another script, e.g. romaji.
+  bool get lyricsRomanization => _lyricsRomanization;
+
+  /// True when the lyrics pane should ask the network for anything.
+  bool get wantsLyricsExtras => _lyricsTranslation.isNotEmpty || _lyricsRomanization;
 
   /// Playback rate, remembered across sessions.
   double get playbackSpeed => _playbackSpeed;
@@ -85,6 +98,8 @@ class AppSettings extends ChangeNotifier {
               : regionLanguage(_region));
     _lyricsScript = _prefs?.getString(_lyricsScriptKey) ?? 'auto';
     _lyricsOffsetMs = _prefs?.getInt(_lyricsOffsetKey) ?? 0;
+    _lyricsTranslation = _prefs?.getString(_lyricsTranslationKey) ?? '';
+    _lyricsRomanization = _prefs?.getBool(_lyricsRomanizationKey) ?? false;
     _playbackSpeed = (_prefs?.getDouble(_playbackSpeedKey) ?? 1).clamp(
       0.5,
       2.0,
@@ -202,6 +217,39 @@ class AppSettings extends ChangeNotifier {
     final sign = _lyricsOffsetMs > 0 ? '+' : '−';
     final tenths = (_lyricsOffsetMs.abs() / 100).round();
     return '$sign${(tenths / 10).toStringAsFixed(1)}s';
+  }
+
+  /// Picks the language lyrics are translated into, or turns translation off.
+  Future<void> setLyricsTranslation(String code) async {
+    final next = code.toLowerCase();
+    if (_lyricsTranslation == next) return;
+    _lyricsTranslation = next;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setString(_lyricsTranslationKey, next);
+  }
+
+  Future<void> setLyricsRomanization(bool value) async {
+    if (_lyricsRomanization == value) return;
+    _lyricsRomanization = value;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setBool(_lyricsRomanizationKey, value);
+  }
+
+  String get lyricsTranslationLabel =>
+      _lyricsTranslation.isEmpty ? 'Off' : languageName(_lyricsTranslation);
+
+  String get lyricsRomanizationLabel => _lyricsRomanization ? 'On' : 'Off';
+
+  /// One-line summary for the settings row: translation first, then
+  /// romanisation, so a tap's effect is visible without opening the sheet.
+  String get lyricsExtrasLabel {
+    final parts = <String>[
+      if (_lyricsTranslation.isNotEmpty) languageName(_lyricsTranslation),
+      if (_lyricsRomanization) 'Romanized',
+    ];
+    return parts.isEmpty ? 'Original' : parts.join(' · ');
   }
 
   /// Sets the playback rate. Clamped to the range the release builds offer so a

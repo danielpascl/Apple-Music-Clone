@@ -441,6 +441,103 @@ void _showLyricsScript(BuildContext context, AppSettings settings) {
   );
 }
 
+/// Lyrics extras: the language to translate into, and whether to spell out
+/// lines written in another script. Both ride on the same network request, so
+/// the sheet groups them together rather than splitting them into two.
+void _showLyricsOptions(BuildContext context, AppSettings settings) {
+  showCupertinoModalPopup<void>(
+    context: context,
+    builder: (sheetContext) => Container(
+      color: AppleColors.groupedOf(sheetContext),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 36,
+              height: 5,
+              decoration: BoxDecoration(
+                color: AppleColors.tertiaryLabelOf(sheetContext),
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Text('Lyrics', style: AppleText.title2(sheetContext)),
+                  const Spacer(),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: Text(
+                      'Done',
+                      style: AppleText.headline(
+                        sheetContext,
+                      ).copyWith(color: AppleColors.brandOf(sheetContext)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Consumer<AppSettings>(
+              builder: (context, current, _) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _RegionRow(
+                    label: 'Romanization',
+                    detail: current.lyricsRomanizationLabel,
+                    selected: current.lyricsRomanization,
+                    onTap: () => current.setLyricsRomanization(
+                      !current.lyricsRomanization,
+                    ),
+                  ),
+                  _RegionRow(
+                    label: 'Translate to',
+                    detail: current.lyricsTranslationLabel,
+                    selected: current.lyricsTranslation.isEmpty,
+                    onTap: () => current.setLyricsTranslation(''),
+                  ),
+                  SizedBox(
+                    height: 264,
+                    child: ListView(
+                      children: [
+                        for (final entry in ariaLanguages)
+                          _RegionRow(
+                            label: entry.$2,
+                            detail: entry.$1,
+                            selected: current.lyricsTranslation == entry.$1,
+                            onTap: () => current.setLyricsTranslation(entry.$1),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'Translations and romanization are fetched from Google '
+                'Translate and shown under each line. Offline lyrics keep the '
+                'original words only.',
+                textAlign: TextAlign.center,
+                style: AppleText.caption(sheetContext),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _RegionRow extends StatelessWidget {
   const _RegionRow({
     required this.label,
@@ -600,6 +697,12 @@ class _SettingsSheet extends StatelessWidget {
                     label: 'Lyrics Script',
                     detail: settings.lyricsScriptLabel,
                     onTap: () => _showLyricsScript(context, settings),
+                  ),
+                  _SettingsRow(
+                    icon: CupertinoIcons.text_bubble,
+                    label: 'Lyrics',
+                    detail: settings.lyricsExtrasLabel,
+                    onTap: () => _showLyricsOptions(context, settings),
                   ),
                   _SettingsRow(
                     icon: CupertinoIcons.speedometer,
