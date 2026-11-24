@@ -5,6 +5,41 @@ executed against the Flutter app `Aria`. Design language stays **Apple Music (Cu
 
 Last verified: analyze clean, `flutter test` **170/170 passing**.
 
+## Portable SSD setup
+
+This project lives on a portable SSD (`E:`). Everything needed to build is on that
+drive, and the user-level caches have been redirected there so the SSD works on any
+machine without re-downloading:
+
+| Variable | Value |
+|---|---|
+| `PUB_CACHE` | `E:\code\dev\pub-cache` |
+| `GRADLE_USER_HOME` | `E:\code\dev\gradle-home` |
+| `ANDROID_HOME` (and `ANDROID_SDK_ROOT`) | `E:\code\dev\tooling\android-sdk` |
+| `ANDROID_USER_HOME` | `E:\code\dev\android-home` |
+| `JAVA_HOME` | `E:\code\dev\tooling\jdk\jdk-17.0.21+9` |
+
+Set them once per machine with `setx`, then reopen the terminal:
+
+```powershell
+setx PUB_CACHE "E:\code\dev\pub-cache"
+setx GRADLE_USER_HOME "E:\code\dev\gradle-home"
+setx ANDROID_HOME "E:\code\dev\tooling\android-sdk"
+setx ANDROID_SDK_ROOT "E:\code\dev\tooling\android-sdk"
+setx ANDROID_USER_HOME "E:\code\dev\android-home"
+setx JAVA_HOME "E:\code\dev\tooling\jdk\jdk-17.0.21+9"
+```
+
+`android/local.properties` is gitignored and must exist, with forward slashes:
+
+```properties
+sdk.dir=E:/code/dev/tooling/android-sdk
+flutter.sdk=E:/code/dev/tools/flutter
+```
+
+Keep the drive letter as `E:` — moving it to another letter breaks the persisted
+paths and requires re-running the `setx` block.
+
 ## Verification commands
 
 ```powershell
