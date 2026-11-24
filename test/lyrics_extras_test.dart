@@ -34,57 +34,61 @@ String _answer(
 class _Recorder {
   final requests = <Uri>[];
 
-  MockClient client(String Function(Uri uri, int call) reply) => MockClient((
-    request,
-  ) async {
-    final uri = Uri.parse(request.url.toString());
-    final body = Uri.splitQueryString(request.body);
-    final combined = uri.replace(
-      queryParameters: {...uri.queryParameters, ...body},
-    );
-    requests.add(combined);
-    return http.Response.bytes(utf8.encode(reply(combined, requests.length)), 200);
-  });
+  MockClient client(String Function(Uri uri, int call) reply) =>
+      MockClient((request) async {
+        final uri = Uri.parse(request.url.toString());
+        final body = Uri.splitQueryString(request.body);
+        final combined = uri.replace(
+          queryParameters: {...uri.queryParameters, ...body},
+        );
+        requests.add(combined);
+        return http.Response.bytes(
+          utf8.encode(reply(combined, requests.length)),
+          200,
+        );
+      });
 }
 
 void main() {
   group('LyricsTranslator', () {
-    test('rejoins sentence segments so every line keeps its own answer', () async {
-      final recorder = _Recorder();
-      // The endpoint cuts at 。 and hands the separator back as an ASCII pipe,
-      // so the sentence boundaries no longer line up with the sent lines.
-      final translator = LyricsTranslator(
-        client: recorder.client(
-          (_, _) => _answer([
-            'Run to the night.',
-            ' |  I call your name.',
-            ' |  Like I am sinking',
-          ]),
-        ),
-      );
+    test(
+      'rejoins sentence segments so every line keeps its own answer',
+      () async {
+        final recorder = _Recorder();
+        // The endpoint cuts at 。 and hands the separator back as an ASCII pipe,
+        // so the sentence boundaries no longer line up with the sent lines.
+        final translator = LyricsTranslator(
+          client: recorder.client(
+            (_, _) => _answer([
+              'Run to the night.',
+              ' |  I call your name.',
+              ' |  Like I am sinking',
+            ]),
+          ),
+        );
 
-      final extras = await translator.extrasFor(
-        _lines(['夜に駆ける。', '君の名前を呼ぶ。', '沈むように']),
-        target: 'en',
-        romanize: false,
-      );
+        final extras = await translator.extrasFor(
+          _lines(['夜に駆ける。', '君の名前を呼ぶ。', '沈むように']),
+          target: 'en',
+          romanize: false,
+        );
 
-      expect(extras.translated, [
-        'Run to the night.',
-        'I call your name.',
-        'Like I am sinking',
-      ]);
-      expect(extras.language, 'ja');
-    });
+        expect(extras.translated, [
+          'Run to the night.',
+          'I call your name.',
+          'Like I am sinking',
+        ]);
+        expect(extras.language, 'ja');
+      },
+    );
 
     test('reads the transliteration out of the sentence list', () async {
       final recorder = _Recorder();
       final translator = LyricsTranslator(
         client: recorder.client(
-          (_, _) => _answer(
-            ['Run to the night | Call my name'],
-            translit: 'yoru ni kakeru | kimi no namae o yobu',
-          ),
+          (_, _) => _answer([
+            'Run to the night | Call my name',
+          ], translit: 'yoru ni kakeru | kimi no namae o yobu'),
         ),
       );
 
@@ -94,10 +98,7 @@ void main() {
         romanize: true,
       );
 
-      expect(extras.romanized, [
-        'yoru ni kakeru',
-        'kimi no namae o yobu',
-      ]);
+      expect(extras.romanized, ['yoru ni kakeru', 'kimi no namae o yobu']);
       // Translation was not asked for, so the discarded `tl=en` answer is not
       // handed back.
       expect(extras.translated, everyElement(isNull));
@@ -106,7 +107,9 @@ void main() {
     test('sends a target language even when only romanizing', () async {
       final recorder = _Recorder();
       final translator = LyricsTranslator(
-        client: recorder.client((_, _) => _answer(['a | b'], translit: 'a | b')),
+        client: recorder.client(
+          (_, _) => _answer(['a | b'], translit: 'a | b'),
+        ),
       );
 
       await translator.extrasFor(
@@ -258,11 +261,7 @@ void main() {
         client: recorder.client((_, _) => _answer(['translated'])),
       );
 
-      await translator.extrasFor(
-        _lines(['夜']),
-        target: 'zh',
-        romanize: false,
-      );
+      await translator.extrasFor(_lines(['夜']), target: 'zh', romanize: false);
 
       expect(recorder.requests.single.queryParameters['tl'], 'zh-CN');
     });

@@ -57,7 +57,8 @@ class ShareLyricsSheet extends StatefulWidget {
 
 class _ShareLyricsSheetState extends State<ShareLyricsSheet> {
   late final _selection = LyricsShareSelection(
-    initial: (widget.initialIndex ?? -1) >= 0 &&
+    initial:
+        (widget.initialIndex ?? -1) >= 0 &&
             (widget.initialIndex ?? -1) < widget.lines.length
         ? widget.initialIndex
         : null,
@@ -277,7 +278,10 @@ class _ShareLyricsSheetState extends State<ShareLyricsSheet> {
                       text: text,
                       selected: _selection.contains(index),
                       onTap: () => setState(
-                        () => _selection.toggle(index, onLimitReached: _limitReached),
+                        () => _selection.toggle(
+                          index,
+                          onLimitReached: _limitReached,
+                        ),
                       ),
                     );
                   },
@@ -332,9 +336,9 @@ class _Header extends StatelessWidget {
                 if (subtitle != null)
                   Text(
                     subtitle!,
-                    style: AppleText.caption(context).copyWith(
-                      color: AppleColors.secondaryLabelOf(context),
-                    ),
+                    style: AppleText.caption(
+                      context,
+                    ).copyWith(color: AppleColors.secondaryLabelOf(context)),
                   ),
               ],
             ),
@@ -396,11 +400,7 @@ class _PickerRow extends StatelessWidget {
 /// Wrap-width button, not a full-bleed one: a pill reads as "carry on", which
 /// is what each step here actually is.
 class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.label,
-    this.onPressed,
-    this.outlined = false,
-  });
+  const _Pill({required this.label, this.onPressed, this.outlined = false});
 
   final String label;
   final VoidCallback? onPressed;

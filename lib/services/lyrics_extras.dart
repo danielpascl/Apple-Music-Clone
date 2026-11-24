@@ -26,8 +26,7 @@ class LyricsExtras {
   /// Language the lines were detected in, empty when the service declined.
   final String language;
 
-  bool get isEmpty =>
-      !translated.any(_has) && !romanized.any(_has);
+  bool get isEmpty => !translated.any(_has) && !romanized.any(_has);
 
   String? translatedAt(int index) =>
       index >= 0 && index < translated.length ? translated[index] : null;
@@ -56,8 +55,7 @@ class LyricsExtras {
 /// Nothing here throws. A song without a network gets no extras, which is the
 /// same state as a song the service has nothing to say about.
 class LyricsTranslator {
-  LyricsTranslator({http.Client? client})
-    : _client = client ?? http.Client();
+  LyricsTranslator({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
   final _cache = <String, ({DateTime at, LyricsExtras extras})>{};
@@ -219,7 +217,8 @@ class LyricsTranslator {
           .post(
             Uri.parse(_endpoint),
             headers: const {
-              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'Content-Type':
+                  'application/x-www-form-urlencoded; charset=UTF-8',
             },
             body: '$body&dt=rm',
           )
@@ -273,8 +272,10 @@ class LyricsTranslator {
 
   /// Strips markers the endpoint would otherwise try to translate, and any
   /// separator the line already contained.
-  static String _sanitize(String text) =>
-      text.replaceAll(_separator, ' ').replaceAll(RegExp(r'[\u266A\u266B]'), ' ').trim();
+  static String _sanitize(String text) => text
+      .replaceAll(_separator, ' ')
+      .replaceAll(RegExp(r'[\u266A\u266B]'), ' ')
+      .trim();
 
   /// Whether a line has words worth sending. Instrumental markers and blank
   /// spacer lines would come back as noise and push the alignment off.
@@ -301,7 +302,8 @@ class LyricsTranslator {
 
   static final _noise = RegExp(r'[\s\p{P}]', unicode: true);
 
-  static String _bare(String value) => value.toLowerCase().replaceAll(_noise, '');
+  static String _bare(String value) =>
+      value.toLowerCase().replaceAll(_noise, '');
 
   void _remember(String key, LyricsExtras extras) {
     if (_cache.length >= _limit) {

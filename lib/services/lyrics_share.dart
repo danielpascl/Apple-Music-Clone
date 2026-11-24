@@ -5,9 +5,7 @@
 /// consecutive: three lines lifted from three different verses read as a broken
 /// sentence.
 class LyricsShareSelection {
-  LyricsShareSelection({int? initial})
-    : _first = initial,
-      _last = initial;
+  LyricsShareSelection({int? initial}) : _first = initial, _last = initial;
 
   /// Most lines a single card may carry.
   static const maxLines = 3;
@@ -25,8 +23,7 @@ class LyricsShareSelection {
 
   int get count => isEmpty ? 0 : _last! - _first! + 1;
 
-  bool contains(int index) =>
-      !isEmpty && index >= _first! && index <= _last!;
+  bool contains(int index) => !isEmpty && index >= _first! && index <= _last!;
 
   /// Applies a tap on [index].
   ///

@@ -37,7 +37,9 @@ const _subGap = 2.0;
 /// to follow" rather than a bug.
 PlayerController? playerOrNull(BuildContext context, {bool listen = true}) {
   try {
-    return listen ? context.watch<PlayerController>() : context.read<PlayerController>();
+    return listen
+        ? context.watch<PlayerController>()
+        : context.read<PlayerController>();
   } catch (_) {
     return null;
   }
@@ -104,7 +106,8 @@ class _LyricsScreenState extends State<LyricsScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _resolver ??= widget.resolver ?? LyricsResolver(api: context.read<YtMusicApi>());
+    _resolver ??=
+        widget.resolver ?? LyricsResolver(api: context.read<YtMusicApi>());
     _syncExtras(context.watch<AppSettings>());
   }
 
@@ -131,17 +134,25 @@ class _LyricsScreenState extends State<LyricsScreen> {
   /// way it is shown on screen rather than the way the catalogue spells it.
   List<String> _timedDisplayLines(AppSettings settings, List<LyricLine> timed) {
     final key =
-        'timed|${settings.lyricsScript}|${settings.region}|'
-        '${timed.length}|${timed.firstOrNull?.text}|${timed.lastOrNull?.text}';
+        '${identityHashCode(_lyrics)}|${settings.lyricsScript}|'
+        '${settings.region}|${timed.length}';
     if (key == _timedDisplayKey) return _timedDisplay;
     _timedDisplayKey = key;
-    _timedDisplay = _inScript([for (final line in timed) line.text], settings, '');
+    _timedDisplay = _inScript(
+      [for (final line in timed) line.text],
+      settings,
+      '',
+    );
     return _timedDisplay;
   }
 
   /// Rewrites [raw] into the script the listener has chosen, when the words are
   /// Chinese and the chosen form differs from what the source used.
-  List<String> _inScript(List<String> raw, AppSettings settings, String sample) {
+  List<String> _inScript(
+    List<String> raw,
+    AppSettings settings,
+    String sample,
+  ) {
     if (raw.isEmpty) return raw;
     final probe = sample.isEmpty ? raw.join(' ') : sample;
     if (!Hanzi.isChinese(probe)) return raw;
@@ -230,9 +241,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
     // lines drop them. Share the timed text whenever there is any, so the
     // preselected line is the line actually being sung.
     final canTime = timed.isNotEmpty;
-    final shareLines = canTime
-        ? _timedDisplayLines(settings, timed)
-        : lines;
+    final shareLines = canTime ? _timedDisplayLines(settings, timed) : lines;
     final index = canTime ? Lrc.activeIndex(timed, at) : null;
 
     showShareLyrics(
@@ -625,8 +634,7 @@ class _LyricRow extends StatelessWidget {
     }
 
     final subs = <Widget>[
-      if (romanized != null)
-        _SubLine(text: romanized!, tone: _Tone.romanized),
+      if (romanized != null) _SubLine(text: romanized!, tone: _Tone.romanized),
       if (translated != null)
         _SubLine(text: translated!, tone: _Tone.translated),
     ];
@@ -649,7 +657,11 @@ class _LyricRow extends StatelessWidget {
             ),
             for (final sub in subs)
               Padding(
-                padding: const EdgeInsets.only(left: 24, right: 24, top: _subGap),
+                padding: const EdgeInsets.only(
+                  left: 24,
+                  right: 24,
+                  top: _subGap,
+                ),
                 child: SizedBox(height: _subHeight - _subGap, child: sub),
               ),
           ],
