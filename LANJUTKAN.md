@@ -1,0 +1,228 @@
+# LANJUTKAN DI PC LAIN — Aria (6 Pilar)
+
+SSD portable ini sudah berisi **semua** yang dibutuhkan: kode, toolchain, dan cache.
+Tidak perlu pindah file, tidak perlu git clone, tidak perlu download ulang apa pun
+(kecuali 1 langkah opsional di bagian 5).
+
+Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
+
+---
+
+## 0. Ringkasan kondisi saat ini
+
+| Hal | Status |
+|---|---|
+| Lokasi project | `E:\code\dev\aria` |
+| Commit terakhir | `9b8bcc0` — "Document portable SSD setup and register new Windows plugins" |
+| Analyze | bersih |
+| Test suite | **170/170 lulus** |
+| Pilar 1 — Synced lyrics | ✅ selesai |
+| Pilar 2 — Sleep timer + crossfade + speed | ✅ selesai |
+| Pilar 3 — Listening stats / Aria Wrapped | ✅ selesai |
+| Pilar 4 — Offline caching / downloads | ⬜ **berikutnya** |
+| Pilar 5 — Equalizer 10-band | ⬜ perlu plugin native |
+| Pilar 6 — Widget + Android Auto | ⬜ kerja native, risiko tertinggi |
+
+Detail teknis tiap pilar ada di `E:\code\dev\aria\HANDOFF.md`.
+
+---
+
+## 1. WAJIB — jangan ubah huruf drive
+
+Semua path di SSD ini hardcoded ke **`E:`**. Kalau di PC lain SSD-nya jadi `F:`
+atau `G:`, semuanya rusak.
+
+**Cek dulu:** buka Explorer, pastikan SSD muncul sebagai `E:`.
+
+- Kalau muncul sebagai `E:` → lanjut ke bagian 2.
+- Kalau bukan `E:` → lihat bagian 6 (cara memperbaiki).
+
+---
+
+## 2. Set environment variable (sekali saja per PC)
+
+Buka **PowerShell** (tidak perlu admin), lalu copy-paste seluruh blok ini:
+
+```powershell
+setx PUB_CACHE         "E:\code\dev\pub-cache"
+setx GRADLE_USER_HOME  "E:\code\dev\gradle-home"
+setx ANDROID_HOME      "E:\code\dev\tooling\android-sdk"
+setx ANDROID_SDK_ROOT  "E:\code\dev\tooling\android-sdk"
+setx ANDROID_USER_HOME "E:\code\dev\android-home"
+setx JAVA_HOME         "E:\code\dev\tooling\jdk\jdk-17.0.21+9"
+```
+
+Lalu **TUTUP jendela PowerShell dan buka yang baru**. Ini wajib —
+`setx` tidak berlaku di jendela yang sudah terbuka.
+
+Verifikasi di jendela baru:
+
+```powershell
+"PUB_CACHE         = $env:PUB_CACHE"
+"GRADLE_USER_HOME  = $env:GRADLE_USER_HOME"
+"ANDROID_HOME      = $env:ANDROID_HOME"
+"JAVA_HOME         = $env:JAVA_HOME"
+```
+
+Keenam baris di atas harus keluar dengan nilai yang benar. Kalau kosong,
+ulangi dari awal bagian 2.
+
+---
+
+## 3. Verifikasi baseline
+
+```powershell
+cd E:\code\dev\aria
+$flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
+& $flutter --version
+& $flutter test --no-pub
+```
+
+Yang harus keluar:
+
+- Versi **3.35.7** (Dart 3.9.2)
+- **`All tests passed!`** dengan angka **170**
+
+Kalau angka test berbeda → jangan lanjut, ada file yang tidak ter-copy.
+Kalau error `ProviderNotFoundException` atau path aneh → bagian 6.
+
+---
+
+## 4. Cek git (kalau git protes soal ownership)
+
+Windows sering menolak repo yang dibuat di mesin lain. Kalau `git status` error
+`dubious ownership`, jalankan sekali:
+
+```powershell
+git config --global --add safe.directory E:/code/dev/aria
+git config --global --add safe.directory E:/code/dev/tools/flutter
+git config --global --add safe.directory E:/code/dev/pub-cache
+```
+
+---
+
+## 5. Opsional tapi disarankan — selesaikan pemanasan Gradle
+
+Cache Gradle sempat terhenti di tengah jalan waktu build APK pertama.
+Sekarang baru ~2.2 GB dari perkiraan ~2.5 GB. Sisa sedikit, tapi butuh internet.
+
+```powershell
+cd E:\code\dev\aria
+$flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
+& $flutter build apk --debug
+```
+
+- Butuh internet **hanya sekali**, ~2–5 menit kalau koneksinya cepat.
+- Setelah selesai, SSD benar-benar mandiri — build berikutnya offline.
+- Hasilnya `build\app\outputs\flutter-apk\app-debug.apk` (boleh dihapus setelahnya).
+- Kalau tidak ada internet sekarang, **lewati saja**. Test suite tetap jalan
+  tanpa Gradle. Build APK akan download sisanya kapan pun internet tersedia.
+
+---
+
+## 6. Troubleshooting
+
+### SSD tidak jadi drive E:
+
+Buka **Disk Management** (`Win+X` → Disk Management) → klik kanan partisi SSD →
+**Change Drive Letter and Paths** → **Change** → pilih `E` → OK.
+Kalau `E:` sudah dipakai drive lain, ganti drive lain itu dulu.
+
+Kalau terpaksa pakai huruf lain, ganti semua path di bagian 2 dan file
+`E:\code\dev\aria\android\local.properties` sesuai huruf baru.
+
+### `flutter test` error "No Android SDK found"
+
+`ANDROID_HOME` belum terbaca. Tutup-buka ulang terminal, atau untuk sesi ini saja:
+
+```powershell
+$env:ANDROID_HOME = 'E:\code\dev\tooling\android-sdk'
+$env:JAVA_HOME    = 'E:\code\dev\tooling\jdk\jdk-17.0.21+9'
+```
+
+### Error symlink `ERROR_INVALID_FUNCTION` saat `pub get`
+
+Itu **bukan error fatal** — hanya soal pembuatan symlink plugin Windows.
+Dependency tetap ter-resolve. Abaikan. (Kalau mau hilang total: aktifkan
+Developer Mode di Windows Settings.)
+
+### `local.properties` hilang
+
+File ini gitignored, jadi kalau folder di-zip ulang bisa hilang. Buat manual:
+
+```powershell
+cd E:\code\dev\aria
+@'
+sdk.dir=E:/code/dev/tooling/android-sdk
+flutter.sdk=E:/code/dev/tools/flutter
+flutter.buildMode=release
+flutter.versionName=1.0.0
+flutter.versionCode=1
+'@ | Set-Content -Path android\local.properties -Encoding ascii
+```
+
+Pakai **garis miring `/`**, bukan `\\`. Itu wajib.
+
+### Test jalan tapi sangat lambat (>2 menit)
+
+Cek `$env:PUB_CACHE` tidak kosong. Kalau kosong, Dart membaca cache lama di `C:`.
+
+---
+
+## 7. Prompt untuk Copilot di PC kedua
+
+Buka VS Code di `E:\code\dev\aria`, buka Copilot Chat, lalu tempel:
+
+```text
+Baca HANDOFF.md di root project, lalu baca lib/services/listen_stats.dart
+dan lib/ui/screens/listening_screen.dart sebagai contoh pola yang sudah dipakai.
+
+Konteks: app Flutter "Aria" — klien YouTube Music bergaya Apple Music (Cupertino).
+Upgrade mengikuti metodologi Amati-Tiru-Modifikasi, referensi SimpMusic (Kotlin/Compose).
+Pilar 1-3 selesai, test suite hijau 170/170, analyze bersih.
+
+Project ada di SSD portable. Sebelum mulai, konfirmasi:
+  $env:PUB_CACHE, $env:GRADLE_USER_HOME, $env:ANDROID_HOME, $env:JAVA_HOME
+sudah terisi dan flutter --version menunjukkan 3.35.7.
+
+Tugas: kerjakan Pilar 4 (offline caching / downloads) sesuai rencana di HANDOFF.md.
+
+Aturan yang harus diikuti:
+- Store baru harus mengikuti pola ListenStats: ChangeNotifier murni, tanpa
+  import player_controller; attach pakai Listenable + closure; persist JSON
+  dengan debounce; flush di dispose.
+- Desain tetap Cupertino / Apple Music. Pakai token dari apple_theme.dart.
+- Tulis test di file test baru. Jangan ubah test lama kecuali perlu.
+- Setiap akhir perubahan: flutter analyze --no-pub lib test harus bersih,
+  flutter test --no-pub harus hijau semua.
+- Jangan pakai pumpAndSettle pada screen dengan Timer.periodic.
+- find.byType harus match generic persis (showAriaDialog<bool> → AriaDialog<bool>).
+```
+
+---
+
+## 8. Daftar file penting
+
+| File | Isi |
+|---|---|
+| `aria\HANDOFF.md` | Detail teknis semua pilar + setup portable |
+| `aria\lib\services\listen_stats.dart` | Contoh pola store — tiru untuk Pilar 4 |
+| `aria\lib\ui\screens\listening_screen.dart` | Contoh pola screen |
+| `aria\lib\main.dart` | Urutan provider + cara store di-attach |
+| `aria\lib\ui\apple_theme.dart` | Semua token warna & tipografi |
+| `aria\lib\services\player_controller.dart` | Ownership crossfade/speed/sleep |
+
+---
+
+## 9. Aturan kerja yang terbukti penting
+
+1. **Jangan `git clone` dari GitHub** — repo ini tidak punya remote.
+2. **Selalu pakai `curl.exe`**, bukan `curl` (di PowerShell `curl` = `Invoke-WebRequest`).
+3. `flutter pub get` keluar dengan kode 1 karena warning symlink — itu normal.
+4. Analyze non-zero exit muncul sebagai `NativeCommandError` di PowerShell —
+   pipe dengan `| Select-Object -Last 40` biar kelihatan pesan aslinya.
+5. `flutter analyze --no-pub lib test` dan `flutter test --no-pub` adalah
+   loop cepat. Tanpa `--no-pub` jauh lebih lambat.
+6. Tool create-file menolak path yang sudah ada — pakai edit, atau
+   `Remove-Item` lalu tulis ulang.
+7. Commit setiap selesai satu pilar, jangan menumpuk.
