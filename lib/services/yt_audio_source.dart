@@ -7,6 +7,19 @@ import 'package:just_audio_background/just_audio_background.dart';
 import '../models/song.dart';
 import 'yt_music_api.dart';
 
+/// The notification / lock-screen metadata for [song].
+///
+/// Shared by the streaming and the offline source so a track looks the same
+/// whether or not it is cached.
+MediaItem mediaItemFor(Song song) => MediaItem(
+  id: song.id,
+  title: song.title,
+  artist: song.artist.isEmpty ? null : song.artist,
+  album: song.album.isEmpty ? null : song.album,
+  duration: song.duration > Duration.zero ? song.duration : null,
+  artUri: Uri.tryParse(song.imageUrl),
+);
+
 /// An [AudioSource] that resolves its stream URL only when the player actually
 /// asks for bytes.
 ///
@@ -22,16 +35,7 @@ import 'yt_music_api.dart';
 class YtAudioSource extends StreamAudioSource {
   YtAudioSource({required this.song, required YtMusicApi api})
     : _api = api,
-      super(
-        tag: MediaItem(
-          id: song.id,
-          title: song.title,
-          artist: song.artist.isEmpty ? null : song.artist,
-          album: song.album.isEmpty ? null : song.album,
-          duration: song.duration > Duration.zero ? song.duration : null,
-          artUri: Uri.tryParse(song.imageUrl),
-        ),
-      );
+      super(tag: mediaItemFor(song));
 
   /// googlevideo serves the whole file in a single ranged response now that
   /// playback goes through the visionOS client, so one pass is enough.

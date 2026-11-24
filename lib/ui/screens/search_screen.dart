@@ -11,6 +11,7 @@ import '../../services/player_controller.dart';
 import '../apple_theme.dart';
 import '../nav.dart';
 import '../widgets/aria_dialog.dart';
+import '../widgets/download_button.dart';
 import '../widgets/shelves.dart';
 import '../widgets/track_row.dart';
 import 'now_playing.dart';
@@ -120,6 +121,35 @@ class _SearchScreenState extends State<SearchScreen> {
     openNowPlaying(context);
   }
 
+  void _songActions(Song song, List<Song> queue) {
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (sheetContext) => CupertinoActionSheet(
+        title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        message: Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              _playSong(song, queue);
+            },
+            child: const Text('Play Now'),
+          ),
+          ...downloadActions(
+            context: context,
+            song: song,
+            dismiss: () => Navigator.of(sheetContext).pop(),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(sheetContext).pop(),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final results = _results;
@@ -218,6 +248,8 @@ class _SearchScreenState extends State<SearchScreen> {
             TrackRow(
               song: songs[i],
               onTap: () => _playSong(songs[i], results.songs),
+              trailing: DownloadBadge(song: songs[i]),
+              onMore: () => _songActions(songs[i], results.songs),
             ),
         ],
         CollectionShelf(

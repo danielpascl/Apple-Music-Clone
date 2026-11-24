@@ -13,6 +13,7 @@ import '../nav.dart';
 import '../widgets/album_picker.dart';
 import '../widgets/aria_dialog.dart';
 import '../widgets/artwork.dart';
+import '../widgets/download_button.dart';
 import '../widgets/station_cover.dart';
 import '../widgets/track_row.dart';
 import 'now_playing.dart';
@@ -256,6 +257,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     isCurrent: context.watch<PlayerController>().isCurrent(
                       song,
                     ),
+                    trailing: DownloadBadge(song: song),
                     onTap: () => _play(song, detail.songs),
                     onMore: () => _songActions(song, detail.songs),
                   );
@@ -325,6 +327,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
               openNowPlaying(context);
             },
             child: const Text('Play Now'),
+          ),
+          ...downloadActions(
+            context: context,
+            song: song,
+            dismiss: () => Navigator.of(sheetContext).pop(),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(

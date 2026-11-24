@@ -10,6 +10,7 @@ import '../apple_theme.dart';
 import '../nav.dart';
 import '../widgets/album_picker.dart';
 import '../widgets/artwork.dart';
+import '../widgets/download_button.dart';
 import '../widgets/shelves.dart';
 import '../widgets/track_row.dart';
 import 'now_playing.dart';
@@ -112,6 +113,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                           isCurrent: context
                               .watch<PlayerController>()
                               .isCurrent(page.topSongs[i]),
+                          trailing: DownloadBadge(song: page.topSongs[i]),
                           onTap: () => _play(page.topSongs[i], page.topSongs),
                           onMore: () =>
                               _actions(page.topSongs[i], page.topSongs),
@@ -175,6 +177,11 @@ class _ArtistScreenState extends State<ArtistScreen> {
               _play(song, queue);
             },
             child: const Text('Play Now'),
+          ),
+          ...downloadActions(
+            context: context,
+            song: song,
+            dismiss: () => Navigator.of(sheetContext).pop(),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(

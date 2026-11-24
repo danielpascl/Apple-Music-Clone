@@ -5,13 +5,16 @@ import '../../models/collection.dart';
 import '../../models/song.dart';
 import '../../services/library_store.dart';
 import '../../services/player_controller.dart';
+import '../../services/download_store.dart';
 import '../apple_theme.dart';
 import '../nav.dart';
 import '../widgets/album_picker.dart';
 import '../widgets/aria_dialog.dart';
 import '../widgets/artwork.dart';
+import '../widgets/download_button.dart';
 import '../widgets/track_row.dart';
 import 'now_playing.dart';
+import 'downloads_screen.dart';
 import 'listening_screen.dart';
 import 'spotify_import_screen.dart';
 
@@ -35,6 +38,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final library = context.watch<LibraryStore>();
     final songs = _showRecents ? library.recents : library.favourites;
     final heading = _showRecents ? 'Recently Played' : 'Favourites';
+    final downloadCount = context.watch<DownloadStore?>()?.count;
 
     return CupertinoPageScaffold(
       backgroundColor: AppleColors.backgroundOf(context),
@@ -106,6 +110,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       isCurrent: context.watch<PlayerController>().isCurrent(
                         song,
                       ),
+                      trailing: DownloadBadge(song: song),
                       onTap: () => _play(song, songs),
                       onMore: () => _showSongActions(song),
                     ),
@@ -145,6 +150,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   count: library.recents.length,
                   onTap: () => setState(() => _showRecents = true),
                 ),
+                if (downloadCount != null && downloadCount > 0)
+                  _LibraryTile(
+                    icon: CupertinoIcons.arrow_down_circle_fill,
+                    color: CupertinoColors.systemGreen.resolveFrom(context),
+                    label: 'Downloads',
+                    count: downloadCount,
+                    onTap: () => Navigator.of(context).push(
+                      CupertinoPageRoute<void>(
+                        builder: (_) => const DownloadsScreen(),
+                      ),
+                    ),
+                  ),
                 const ListeningSummaryRow(),
                 const SizedBox(height: 24),
                 ShelfTitleRow(
@@ -248,6 +265,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
               context.read<PlayerController>().enqueue(song, nextUp: true);
             },
             child: const Text('Play Next'),
+          ),
+          ...downloadActions(
+            context: context,
+            song: song,
+            dismiss: () => Navigator.of(sheetContext).pop(),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(

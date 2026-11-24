@@ -4,6 +4,8 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 
 import 'services/app_settings.dart';
+import 'services/download_manager.dart';
+import 'services/download_store.dart';
 import 'services/listen_stats.dart';
 import 'services/regions.dart';
 import 'services/yt_music_api.dart';
@@ -130,6 +132,8 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final YtMusicApi _api;
   late final PlayerController _player;
   late final ListenStats _stats;
+  late final DownloadStore _downloads;
+  late final DownloadManager _downloadManager;
   late Brightness _platformBrightness;
 
   @override
@@ -138,10 +142,17 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _settings = widget.settings..syncDeviceRegion(deviceRegion());
     _library = LibraryStore()..load();
     _api = YtMusicApi(country: _settings.region, language: _settings.language);
+    _downloads = DownloadStore();
+    _downloadManager = DownloadManager(
+      store: _downloads,
+      resolveUrl: (song, {force = false}) => _api.streamUrl(song, force: force),
+    )..init();
     _player = PlayerController(
       api: _api,
       speed: _settings.playbackSpeed,
       crossfade: _settings.crossfade,
+      // Asked per track, so a finished download is used from the next load on.
+      localPath: _downloadManager.readyPath,
     )..bind();
     _stats = ListenStats();
     _library.addListener(_syncTaste);
@@ -199,6 +210,8 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     // The controller is provided by value, so its lifetime is this state's.
     _player.dispose();
+    _downloadManager.dispose();
+    _downloads.dispose();
     _stats.dispose();
     super.dispose();
   }
@@ -224,6 +237,8 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<AppSettings>.value(value: _settings),
         ChangeNotifierProvider<LibraryStore>.value(value: _library),
         ChangeNotifierProvider<ListenStats>.value(value: _stats),
+        ChangeNotifierProvider<DownloadStore>.value(value: _downloads),
+        Provider<DownloadManager>.value(value: _downloadManager),
         Provider<YtMusicApi>.value(value: _api),
         ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
         ChangeNotifierProvider<PlayerController>.value(value: _player),

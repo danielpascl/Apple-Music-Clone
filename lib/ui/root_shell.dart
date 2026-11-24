@@ -3,12 +3,14 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
+import '../services/download_store.dart';
 import '../services/library_store.dart';
 import '../services/playback_clock.dart';
 import '../services/player_controller.dart';
 import '../services/regions.dart';
 import '../services/search_router.dart';
 import 'apple_theme.dart';
+import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/new_screen.dart';
@@ -515,6 +517,24 @@ class _SettingsSheet extends StatelessWidget {
     return fade == 'Off' ? speed : '$speed · $fade';
   }
 
+  /// How much is held offline, or `None` when nothing is. Listens so a
+  /// download finishing behind the sheet updates the row.
+  static String _downloadsDetail(BuildContext context) {
+    final store = Provider.of<DownloadStore?>(context);
+    if (store == null || store.count == 0) return 'None';
+    return '${store.count} songs · ${formatBytes(store.totalBytes)}';
+  }
+
+  /// Closing first, then pushing on the root navigator, puts Downloads above
+  /// the tab bar instead of inside the sheet's own route.
+  static void _openDownloads(BuildContext context) {
+    final root = Navigator.of(context, rootNavigator: true);
+    Navigator.of(context).pop();
+    root.push(
+      CupertinoPageRoute<void>(builder: (_) => const DownloadsScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -586,6 +606,12 @@ class _SettingsSheet extends StatelessWidget {
                     label: 'Playback',
                     detail: _playbackDetail(settings),
                     onTap: () => showPlaybackOptions(context),
+                  ),
+                  _SettingsRow(
+                    icon: CupertinoIcons.arrow_down_circle,
+                    label: 'Downloads',
+                    detail: _downloadsDetail(context),
+                    onTap: () => _openDownloads(context),
                   ),
                 ],
               ),

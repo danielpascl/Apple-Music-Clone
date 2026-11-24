@@ -53,6 +53,10 @@ bool hasSameSongOrder(List<Song> a, List<Song> b) {
 /// lazily-resolved [YtAudioSource]s, so skipping never re-resolves the whole
 /// list and each stream URL is only fetched when its bytes are needed.
 ///
+/// [localPath] lets the player prefer a downloaded file over the stream. It is
+/// asked per track, so a download that finishes mid-queue is picked up the next
+/// time that track is loaded without rebuilding the queue.
+///
 /// Position updates are throttled before notifying listeners — the raw
 /// `positionStream` ticks many times a second during playback, which would
 /// otherwise rebuild the widget tree on every tick.
@@ -62,13 +66,16 @@ class PlayerController extends ChangeNotifier {
     AudioPlayer? player,
     double speed = 1,
     Duration crossfade = Duration.zero,
+    String? Function(Song song)? localPath,
   }) : _api = api,
        _player = player ?? AudioPlayer(),
+       _localPath = localPath,
        _speed = speed.clamp(0.5, 2.0),
        _crossfade = crossfade < Duration.zero ? Duration.zero : crossfade;
 
   final YtMusicApi _api;
   final AudioPlayer _player;
+  final String? Function(Song song)? _localPath;
   final _random = Random();
 
   final _queue = <Song>[];
@@ -334,6 +341,17 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// A downloaded file wins over the stream, so playback survives a lost
+  /// connection. The queue source list is built once, so this decision is made
+  /// per track at build time and again on every [enqueue].
+  AudioSource _sourceFor(Song song) {
+    final path = _localPath?.call(song);
+    if (path != null) {
+      return AudioSource.file(path, tag: mediaItemFor(song));
+    }
+    return YtAudioSource(song: song, api: _api);
+  }
+
   Future<void> enqueue(Song song, {bool nextUp = false}) async {
     if (_queue.any((s) => s.id == song.id)) return;
     _queue.add(song);
@@ -347,7 +365,7 @@ class PlayerController extends ChangeNotifier {
     final at = nextUp ? min(_index + 1, _order.length) : _order.length;
     _order.insert(at, song);
     try {
-      await concat.insert(at, YtAudioSource(song: song, api: _api));
+      await concat.insert(at, _sourceFor(song));
     } catch (e, st) {
       debugPrint('Aria: could not enqueue ${song.id}: $e\n$st');
     }
@@ -422,21 +440,24 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final local = _localPath?.call(song);
+
       // Resolve the first URL up front so an unavailable track surfaces as a
-      // readable error instead of a silent failure inside the byte proxy.
-      final url = await _api.streamUrl(song);
-      if (token != _loadToken) return;
-      if (url == null || url.isEmpty) {
-        _error = 'This track is unavailable';
-        _loading = false;
-        notifyListeners();
-        return;
+      // readable error instead of a silent failure inside the byte proxy. A
+      // cached copy needs no URL at all.
+      if (local == null) {
+        final url = await _api.streamUrl(song);
+        if (token != _loadToken) return;
+        if (url == null || url.isEmpty) {
+          _error = 'This track is unavailable';
+          _loading = false;
+          notifyListeners();
+          return;
+        }
       }
 
       final songs = _order.isEmpty ? <Song>[song] : _order;
-      final sources = <AudioSource>[
-        for (final s in songs) YtAudioSource(song: s, api: _api),
-      ];
+      final sources = <AudioSource>[for (final s in songs) _sourceFor(s)];
       final concat = ConcatenatingAudioSource(children: sources);
       _concat = concat;
 
@@ -472,14 +493,16 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Resolves the URLs of the next few tracks in the background so the gap
-  /// between tracks stays short.
+  /// between tracks stays short. Tracks with a local copy need no URL.
   void _prefetchNext() {
     if (_order.isEmpty) return;
     final upcoming = <Song>[];
     for (var step = 1; step <= 3; step++) {
       final i = _index + step;
       if (i >= _order.length) break;
-      upcoming.add(_order[i]);
+      final song = _order[i];
+      if (_localPath?.call(song) != null) continue;
+      upcoming.add(song);
     }
     if (upcoming.isNotEmpty) _api.prefetch(upcoming);
   }
