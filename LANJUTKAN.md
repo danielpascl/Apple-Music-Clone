@@ -1,8 +1,8 @@
 # LANJUTKAN DI PC LAIN — Aria (6 Pilar)
 
 SSD portable ini sudah berisi **semua** yang dibutuhkan: kode, toolchain, dan cache.
-Tidak perlu pindah file, tidak perlu git clone, tidak perlu download ulang apa pun
-(kecuali 1 langkah opsional di bagian 5).
+Tidak perlu pindah file, tidak perlu git clone, tidak perlu download ulang apa pun.
+Bahkan build APK sudah bisa **offline**.
 
 Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 
@@ -13,9 +13,10 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `3d2301d` — "Add LANJUTKAN.md cross-machine continuation guide" |
+| Commit terakhir | `5b5b497` — "Fix continuation guide: safe.directory is required, not optional" |
 | Analyze | bersih |
 | Test suite | **170/170 lulus** |
+| Cache Gradle | lengkap, build offline terbukti (95 detik) |
 | Pilar 1 — Synced lyrics | ✅ selesai |
 | Pilar 2 — Sleep timer + crossfade + speed | ✅ selesai |
 | Pilar 3 — Listening stats / Aria Wrapped | ✅ selesai |
@@ -69,6 +70,10 @@ Verifikasi di jendela baru:
 Keenam baris di atas harus keluar dengan nilai yang benar. Kalau kosong,
 ulangi dari awal bagian 2.
 
+Catatan: `ANDROID_USER_HOME` mengarah ke folder kosong dan itu **normal** —
+folder tersebut hanya dipakai untuk AVD baru. AVD yang sudah ada tetap dibaca
+dari `%USERPROFILE%\.android\avd`. Lihat bagian emulator di bagian 6.
+
 ---
 
 ## 3. WAJIB — perbaiki git `safe.directory`
@@ -117,22 +122,33 @@ Kalau error `ProviderNotFoundException` atau path aneh → bagian 6.
 
 ---
 
-## 5. Opsional tapi disarankan — selesaikan pemanasan Gradle
+## 5. Cache Gradle — SUDAH LENGKAP (tidak perlu apa-apa)
 
-Cache Gradle sempat terhenti di tengah jalan waktu build APK pertama.
-Sekarang baru ~2.2 GB dari perkiraan ~2.5 GB. Sisa sedikit, tapi butuh internet.
+Pemanasan Gradle sudah diselesaikan di mesin ini dan diverifikasi **offline**:
+
+| Hal | Nilai terukur |
+|---|---|
+| Ukuran `gradle-home` | **5.347 MB** (49.435 file) |
+| Build APK pertama (butuh internet) | ~38 menit |
+| Build ulang `--offline` | **95 detik, BUILD SUCCESSFUL** |
+| APK hasil | `build\app\outputs\flutter-apk\app-debug.apk` — 145,7 MB |
+
+Catatan: angka "~2.5 GB" di versi panduan sebelumnya **salah**. Engine artifact
+Flutter, NDK 27, dan toolchain AGP membuat cache final jauh lebih besar. Jangan
+panik kalau ukurannya 5+ GB.
+
+Verifikasi cepat bahwa cache memang utuh (tanpa internet):
 
 ```powershell
-cd E:\code\dev\aria
-$flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
-& $flutter build apk --debug
+cd E:\code\dev\aria\android
+.\gradlew.bat --offline --console=plain :app:assembleDebug
 ```
 
-- Butuh internet **hanya sekali**, ~2–5 menit kalau koneksinya cepat.
-- Setelah selesai, SSD benar-benar mandiri — build berikutnya offline.
-- Hasilnya `build\app\outputs\flutter-apk\app-debug.apk` (boleh dihapus setelahnya).
-- Kalau tidak ada internet sekarang, **lewati saja**. Test suite tetap jalan
-  tanpa Gradle. Build APK akan download sisanya kapan pun internet tersedia.
+Harus keluar `BUILD SUCCESSFUL`. Kalau keluar error `No cached version of ...`,
+baru jalankan `flutter build apk --debug` sekali dengan internet.
+
+Folder `build\` setelah build berukuran ~2.2 GB. Aman dihapus kapan saja
+(`Remove-Item build -Recurse -Force`) — isinya artefak, bukan sumber.
 
 ---
 
@@ -179,6 +195,27 @@ flutter.versionCode=1
 
 Pakai **garis miring `/`**, bukan `\\`. Itu wajib.
 
+### Emulator tidak terdeteksi (`Unable to find any emulator sources`)
+
+Bukan salah env var. **SDK di `E:` sengaja tidak menyertakan emulator**: folder
+`emulator\` (1.078 MB) dan `system-images\` (2.710 MB) tidak ikut disalin, karena
+keduanya hanya dibutuhkan untuk menjalankan emulator — bukan untuk build atau test.
+
+Kalau memang butuh emulator, salin dari SDK lama di `C:`:
+
+```powershell
+$src = "$env:LOCALAPPDATA\Android\Sdk"
+$dst = 'E:\code\dev\tooling\android-sdk'
+Copy-Item "$src\emulator"       "$dst\emulator"       -Recurse
+Copy-Item "$src\system-images"  "$dst\system-images"  -Recurse
+```
+
+AVD-nya sendiri sudah ada di `C:\Users\<user>\.android\avd` dan tidak perlu
+dipindah — `emulator.exe -list-avds` tetap menemukannya.
+
+Kalau **tidak** butuh emulator (kasus normal: target device fisik, dan
+`flutter test` tidak pakai emulator), abaikan pesan ini sepenuhnya.
+
 ### Test jalan tapi sangat lambat (>2 menit)
 
 Cek `$env:PUB_CACHE` tidak kosong. Kalau kosong, Dart membaca cache lama di `C:`.
@@ -196,7 +233,9 @@ lama masih ada dan makan tempat (bukan error, hanya boros):
 ```
 
 Kalau semuanya sudah terbaca dari `E:` dan test hijau, folder-folder itu aman
-dihapus — **kecuali** `C:\...\Android\Sdk` kalau ada tool lain yang memakainya:
+dihapus. Terukur di mesin ini: pub 501 MB, gradle 4.384 MB, android 515 MB,
+sdk 4.273 MB. **Jangan hapus** `C:\...\Android\Sdk` kalau emulator belum disalin
+ke `E:` (lihat bagian emulator di atas).
 
 ---
 
@@ -217,6 +256,10 @@ Project ada di SSD portable. Sebelum mulai, konfirmasi:
 sudah terisi dan flutter --version menunjukkan 3.35.7.
 Kalau flutter --version error "Unable to determine engine version", jalankan dulu:
   git config --global --add safe.directory E:/code/dev/tools/flutter
+
+Cache Gradle sudah lengkap dan build offline sudah diverifikasi. Jangan jalankan
+flutter build apk kecuali memang perlu; untuk cek cepat pakai:
+  cd android; .\gradlew.bat --offline --console=plain :app:assembleDebug
 
 Tugas: kerjakan Pilar 4 (offline caching / downloads) sesuai rencana di HANDOFF.md.
 
@@ -263,3 +306,6 @@ Aturan yang harus diikuti:
    symlink butuh Developer Mode. Jangan mengandalkan `chmod` atau file mode git.
 9. Setiap kali SSD pindah PC, `safe.directory` harus di-set ulang (bagian 3).
    Itu bukan opsional — tanpa itu Flutter SDK tidak bisa dipakai sama sekali.
+10. Build APK pertama butuh ~38 menit dan internet. Itu sudah selesai di sini.
+    Jangan jalankan `flutter build apk` tanpa alasan — pakai
+    `gradlew --offline :app:assembleDebug` (95 detik) untuk verifikasi cepat.
