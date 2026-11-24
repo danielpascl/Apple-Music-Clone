@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'playback_clock.dart';
 import 'regions.dart';
 
 /// User preferences that should survive a relaunch.
@@ -12,6 +13,9 @@ class AppSettings extends ChangeNotifier {
   static const _languageKey = 'aria.language';
   static const _languageAutoKey = 'aria.languageAuto';
   static const _lyricsScriptKey = 'aria.lyricsScript';
+  static const _lyricsOffsetKey = 'aria.lyricsOffset';
+  static const _playbackSpeedKey = 'aria.playbackSpeed';
+  static const _crossfadeKey = 'aria.crossfade';
 
   SharedPreferences? _prefs;
   ThemeMode _themeMode = ThemeMode.system;
@@ -20,6 +24,9 @@ class AppSettings extends ChangeNotifier {
   String _language = 'en';
   bool _languageAuto = true;
   String _lyricsScript = 'auto';
+  int _lyricsOffsetMs = 0;
+  double _playbackSpeed = 1;
+  int _crossfadeSeconds = 0;
 
   ThemeMode get themeMode => _themeMode;
 
@@ -37,6 +44,23 @@ class AppSettings extends ChangeNotifier {
 
   /// How Mandarin lyrics are written: `auto`, `simplified` or `traditional`.
   String get lyricsScript => _lyricsScript;
+
+  /// Shifts the lyric timeline against the audio, in milliseconds.
+  ///
+  /// Streams and official uploads are often cut a beat off from the lyric file
+  /// the community timed, so this is a per-listener correction rather than a
+  /// per-track one: it is a habit ("my ears want it a hair early"), not data.
+  int get lyricsOffsetMs => _lyricsOffsetMs;
+
+  Duration get lyricsOffset => Duration(milliseconds: _lyricsOffsetMs);
+
+  /// Playback rate, remembered across sessions.
+  double get playbackSpeed => _playbackSpeed;
+
+  /// Seconds of volume ramp at each end of a track. Zero turns it off.
+  int get crossfadeSeconds => _crossfadeSeconds;
+
+  Duration get crossfade => Duration(seconds: _crossfadeSeconds);
 
   Future<void> load({String? deviceRegion, String? deviceLanguage}) async {
     _prefs ??= await SharedPreferences.getInstance();
@@ -60,6 +84,12 @@ class AppSettings extends ChangeNotifier {
               ? savedLanguage
               : regionLanguage(_region));
     _lyricsScript = _prefs?.getString(_lyricsScriptKey) ?? 'auto';
+    _lyricsOffsetMs = _prefs?.getInt(_lyricsOffsetKey) ?? 0;
+    _playbackSpeed = (_prefs?.getDouble(_playbackSpeedKey) ?? 1).clamp(
+      0.5,
+      2.0,
+    );
+    _crossfadeSeconds = (_prefs?.getInt(_crossfadeKey) ?? 0).clamp(0, 12);
     notifyListeners();
   }
 
@@ -145,7 +175,6 @@ class AppSettings extends ChangeNotifier {
 
   String get regionLabel =>
       _regionAuto ? 'Automatic · ${regionName(_region)}' : regionName(_region);
-
   String get languageLabel => _languageAuto
       ? 'Automatic · ${languageName(_language)}'
       : languageName(_language);
@@ -155,4 +184,49 @@ class AppSettings extends ChangeNotifier {
     'traditional' => 'Traditional',
     _ => 'Automatic',
   };
+
+  /// Nudges the lyric timeline. Values are clamped to ±10s because beyond that
+  /// the lyric file is simply for a different recording.
+  Future<void> setLyricsOffset(int milliseconds) async {
+    final next = milliseconds.clamp(-10000, 10000);
+    if (_lyricsOffsetMs == next) return;
+    _lyricsOffsetMs = next;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setInt(_lyricsOffsetKey, next);
+  }
+
+  /// Written the way a stopwatch reads, e.g. `+0.5s` or `−1.2s`.
+  String get lyricsOffsetLabel {
+    if (_lyricsOffsetMs == 0) return 'None';
+    final sign = _lyricsOffsetMs > 0 ? '+' : '−';
+    final tenths = (_lyricsOffsetMs.abs() / 100).round();
+    return '$sign${(tenths / 10).toStringAsFixed(1)}s';
+  }
+
+  /// Sets the playback rate. Clamped to the range the release builds offer so a
+  /// hand-edited preference cannot land the player on a rate it cannot resume.
+  Future<void> setPlaybackSpeed(double value) async {
+    final next = value.clamp(0.5, 2.0);
+    if (_playbackSpeed == next) return;
+    _playbackSpeed = next;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setDouble(_playbackSpeedKey, next);
+  }
+
+  String get playbackSpeedLabel => speedLabel(_playbackSpeed);
+
+  /// Sets the crossfade length in seconds; zero turns the ramp off.
+  Future<void> setCrossfadeSeconds(int value) async {
+    final next = value.clamp(0, 12);
+    if (_crossfadeSeconds == next) return;
+    _crossfadeSeconds = next;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setInt(_crossfadeKey, next);
+  }
+
+  String get crossfadeLabel =>
+      _crossfadeSeconds == 0 ? 'Off' : '${_crossfadeSeconds}s';
 }

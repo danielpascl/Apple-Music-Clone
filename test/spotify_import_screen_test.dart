@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:aria/models/collection.dart';
 import 'package:aria/models/song.dart';
 import 'package:aria/services/library_store.dart';
+import 'package:aria/services/listen_stats.dart';
 import 'package:aria/services/player_controller.dart';
 import 'package:aria/services/search_router.dart';
 import 'package:aria/services/yt_music_api.dart';
@@ -111,6 +112,7 @@ Widget _harness({
       create: (_) => PlayerController(api: api),
     ),
     ChangeNotifierProvider<LibraryStore>.value(value: library),
+    ChangeNotifierProvider<ListenStats>(create: (_) => ListenStats()),
     ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
   ],
   child: CupertinoApp(home: home),

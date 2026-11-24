@@ -4,6 +4,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 
 import 'services/app_settings.dart';
+import 'services/listen_stats.dart';
 import 'services/regions.dart';
 import 'services/yt_music_api.dart';
 import 'services/library_store.dart';
@@ -127,6 +128,8 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final AppSettings _settings;
   late final LibraryStore _library;
   late final YtMusicApi _api;
+  late final PlayerController _player;
+  late final ListenStats _stats;
   late Brightness _platformBrightness;
 
   @override
@@ -135,12 +138,41 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _settings = widget.settings..syncDeviceRegion(deviceRegion());
     _library = LibraryStore()..load();
     _api = YtMusicApi(country: _settings.region, language: _settings.language);
+    _player = PlayerController(
+      api: _api,
+      speed: _settings.playbackSpeed,
+      crossfade: _settings.crossfade,
+    )..bind();
+    _stats = ListenStats();
     _library.addListener(_syncTaste);
     _syncTaste();
     _settings.addListener(_syncRegion);
+    _settings.addListener(_syncPlayback);
+    // The history is rebuilt from the player's own ticks, so it only needs a
+    // handle on it, not a copy of its state.
+    _stats.load().then((_) {
+      if (!mounted) return;
+      _stats.attach(
+        player: _player,
+        current: () => _player.current,
+        position: () => _player.position,
+        playing: () => _player.isPlaying,
+      );
+    });
     _platformBrightness =
         WidgetsBinding.instance.platformDispatcher.platformBrightness;
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Playback preferences are owned by [AppSettings] but consumed by the
+  /// player, so a change in Settings has to reach the audio session live.
+  void _syncPlayback() {
+    if (_player.playbackSpeed != _settings.playbackSpeed) {
+      _player.setSpeed(_settings.playbackSpeed);
+    }
+    if (_player.crossfade != _settings.crossfade) {
+      _player.setCrossfade(_settings.crossfade);
+    }
   }
 
   void _syncRegion() {
@@ -162,8 +194,12 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _settings.removeListener(_syncRegion);
+    _settings.removeListener(_syncPlayback);
     _library.removeListener(_syncTaste);
     WidgetsBinding.instance.removeObserver(this);
+    // The controller is provided by value, so its lifetime is this state's.
+    _player.dispose();
+    _stats.dispose();
     super.dispose();
   }
 
@@ -187,15 +223,10 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       providers: [
         ChangeNotifierProvider<AppSettings>.value(value: _settings),
         ChangeNotifierProvider<LibraryStore>.value(value: _library),
+        ChangeNotifierProvider<ListenStats>.value(value: _stats),
         Provider<YtMusicApi>.value(value: _api),
         ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
-        ChangeNotifierProvider<PlayerController>(
-          create: (ctx) {
-            final player = PlayerController(api: ctx.read<YtMusicApi>())
-              ..bind();
-            return player;
-          },
-        ),
+        ChangeNotifierProvider<PlayerController>.value(value: _player),
       ],
       child: Consumer<AppSettings>(
         builder: (context, settings, _) => CupertinoApp(

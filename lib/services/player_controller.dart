@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/collection.dart';
 import '../models/song.dart';
+import 'playback_clock.dart';
 import 'yt_audio_source.dart';
 import 'yt_music_api.dart';
 
@@ -56,9 +57,15 @@ bool hasSameSongOrder(List<Song> a, List<Song> b) {
 /// `positionStream` ticks many times a second during playback, which would
 /// otherwise rebuild the widget tree on every tick.
 class PlayerController extends ChangeNotifier {
-  PlayerController({required YtMusicApi api, AudioPlayer? player})
-    : _api = api,
-      _player = player ?? AudioPlayer();
+  PlayerController({
+    required YtMusicApi api,
+    AudioPlayer? player,
+    double speed = 1,
+    Duration crossfade = Duration.zero,
+  }) : _api = api,
+       _player = player ?? AudioPlayer(),
+       _speed = speed.clamp(0.5, 2.0),
+       _crossfade = crossfade < Duration.zero ? Duration.zero : crossfade;
 
   final YtMusicApi _api;
   final AudioPlayer _player;
@@ -78,6 +85,20 @@ class PlayerController extends ChangeNotifier {
   RepeatMode _repeat = RepeatMode.off;
   double _volume = 1;
   String? _sourceLabel;
+
+  Duration _crossfade = Duration.zero;
+  double _speed = 1;
+  double _crossfadeFactor = 1;
+  double _sleepFactor = 1;
+  double _appliedVolume = 1;
+
+  /// When the sleep timer fires. Null when it is not running.
+  DateTime? _sleepUntil;
+  bool _sleepAtTrackEnd = false;
+  bool _sleepFiring = false;
+  Duration? _sleepRemaining;
+  Timer? _sleepTick;
+  Timer? _sleepFade;
 
   Timer? _tickThrottle;
   StreamSubscription<PlayerState>? _stateSub;
@@ -105,6 +126,34 @@ class PlayerController extends ChangeNotifier {
   RepeatMode get repeatMode => _repeat;
   double get volume => _volume;
   String? get sourceLabel => _sourceLabel;
+
+  /// How much of the track's tail and the next track's head the fade covers.
+  Duration get crossfade => _crossfade;
+
+  double get playbackSpeed => _speed;
+
+  /// Combines the crossfade ramp and the sleep-timer fade into the multiplier
+  /// applied on top of [volume].
+  ///
+  /// Kept apart from [volume] because the listener's own setting must not be
+  /// rewritten by an animation: the slider stays where they left it while the
+  /// output level moves.
+  double get gain => _crossfadeFactor * _sleepFactor;
+
+  /// Effective output level, which is what the fades actually apply.
+  double get effectiveVolume => (_volume * gain).clamp(0.0, 1.0);
+
+  /// Time left on the sleep timer, or null when it is not armed.
+  Duration? get sleepRemaining => _sleepRemaining;
+
+  /// Wall-clock instant the timer fires, or null when it is not armed.
+  DateTime? get sleepEndsAt => _sleepUntil;
+
+  /// True when the timer is set to stop at the end of the current track rather
+  /// than at a wall-clock time.
+  bool get sleepAtTrackEnd => _sleepAtTrackEnd;
+
+  bool get sleepArmed => _sleepTick != null || _sleepAtTrackEnd || _sleepFiring;
 
   Duration get position => _player.position;
   Duration? get duration => _player.duration ?? current?.duration;
@@ -136,7 +185,11 @@ class PlayerController extends ChangeNotifier {
       _notifyThrottled(immediate: true);
     });
 
-    _positionSub ??= _player.positionStream.listen((_) => _notifyThrottled());
+    _positionSub ??= _player.positionStream.listen((_) {
+      _updateCrossfade();
+      _applyGain();
+      _notifyThrottled();
+    });
 
     _indexSub ??= _player.currentIndexStream.listen((index) {
       // While a load or a live reorder is in flight the platform reports the
@@ -150,6 +203,31 @@ class PlayerController extends ChangeNotifier {
     });
 
     _player.setVolume(_volume);
+    _player.setSpeed(_speed);
+  }
+
+  /// Pushes [effectiveVolume] to the platform, skipping redundant calls.
+  ///
+  /// Called on every position tick, so the guard against a no-op write matters:
+  /// each `setVolume` is a platform round-trip.
+  void _applyGain() {
+    final next = effectiveVolume;
+    if ((next - _appliedVolume).abs() < 0.004) return;
+    _appliedVolume = next;
+    _player.setVolume(next);
+  }
+
+  /// Recomputes the crossfade ramp for the current playback position.
+  void _updateCrossfade() {
+    if (_crossfade <= Duration.zero) {
+      _crossfadeFactor = 1;
+      return;
+    }
+    _crossfadeFactor = crossfadeGain(
+      position: _player.position,
+      duration: _player.duration,
+      crossfade: _crossfade,
+    );
   }
 
   void _notifyThrottled({bool immediate = false}) {
@@ -165,6 +243,17 @@ class PlayerController extends ChangeNotifier {
 
   void _handleCompletion() {
     if (_order.isEmpty) return;
+
+    // A sleep timer that was asked to stop at the end of the track wins over
+    // repeat: the listener wants silence next, not another round.
+    if (_sleepAtTrackEnd) {
+      _sleepAtTrackEnd = false;
+      _player.pause();
+      _player.seek(Duration.zero, index: max(0, min(_index, _order.length - 1)));
+      _notifyThrottled(immediate: true);
+      return;
+    }
+
     if (_repeat == RepeatMode.one) {
       _player.seek(Duration.zero);
       _player.play();
@@ -363,6 +452,12 @@ class PlayerController extends ChangeNotifier {
       if (token != _loadToken) return;
 
       _loading = false;
+      // A fresh source resets the platform's rate, so re-apply it here rather
+      // than relying on the previous track's setting carrying over.
+      _crossfadeFactor = 1;
+      _appliedVolume = -1;
+      await _player.setSpeed(_speed);
+      _applyGain();
       notifyListeners();
 
       if (autoPlay) await _player.play();
@@ -451,8 +546,122 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> setVolume(double value) async {
     _volume = value.clamp(0.0, 1.0);
-    await _player.setVolume(_volume);
+    _appliedVolume = -1;
+    _applyGain();
     notifyListeners();
+  }
+
+  /// Changes the playback rate. Clamped so a bad value cannot stall the player.
+  Future<void> setSpeed(double value) async {
+    final next = value.clamp(0.5, 2.0);
+    if (_speed == next) return;
+    _speed = next;
+    await _player.setSpeed(next);
+    notifyListeners();
+  }
+
+  /// Sets how long the fade at each end of a track lasts.
+  Future<void> setCrossfade(Duration value) async {
+    final next = value < Duration.zero ? Duration.zero : value;
+    if (_crossfade == next) return;
+    _crossfade = next;
+    _applyGain();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sleep timer
+  // ---------------------------------------------------------------------------
+
+  /// Pauses playback after [delay], fading out over the last few seconds.
+  ///
+  /// The countdown is anchored to a wall-clock instant rather than decremented
+  /// on each tick, so a throttled timer in the background still wakes up at the
+  /// right moment.
+  void startSleepTimer(Duration delay) {
+    cancelSleepTimer();
+    final end = DateTime.now().add(delay);
+    _sleepUntil = end;
+    _sleepRemaining = delay;
+    _sleepTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      final left = end.difference(DateTime.now());
+      if (left <= Duration.zero) {
+        _sleepRemaining = Duration.zero;
+        _fireSleepTimer();
+        return;
+      }
+      _sleepRemaining = left;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// Stops at the end of the current track instead of at a clock time.
+  void sleepAfterTrack() {
+    cancelSleepTimer();
+    _sleepAtTrackEnd = true;
+    notifyListeners();
+  }
+
+  void cancelSleepTimer() {
+    _sleepTick?.cancel();
+    _sleepTick = null;
+    _sleepUntil = null;
+    _sleepRemaining = null;
+    _sleepAtTrackEnd = false;
+    // Cancelling mid-fade must give the volume back, otherwise the sheet would
+    // report "Off" while the room stayed silent.
+    final wasFading = _sleepFade != null;
+    _cancelSleepFade();
+    if (wasFading) _applyGain();
+    notifyListeners();
+  }
+
+  void _fireSleepTimer() {
+    _sleepTick?.cancel();
+    _sleepTick = null;
+    _sleepUntil = null;
+    _sleepRemaining = Duration.zero;
+    _fadeOutAndPause();
+    _sleepFiring = true;
+    notifyListeners();
+  }
+
+  /// Ramps the output level to silence, then pauses and restores it.
+  ///
+  /// The ramp is deliberately short — three seconds is long enough to feel like
+  /// a fade and short enough that a listener who changed their mind can still
+  /// catch it before the room goes quiet.
+  void _fadeOutAndPause() {
+    _cancelSleepFade();
+    var step = 0;
+    const steps = 20;
+    _sleepFade = Timer.periodic(const Duration(milliseconds: 150), (timer) {
+      step++;
+      _sleepFactor = (1 - step / steps).clamp(0.0, 1.0);
+      _appliedVolume = -1;
+      _applyGain();
+      notifyListeners();
+      if (step >= steps) {
+        timer.cancel();
+        _sleepFade = null;
+        _sleepFiring = false;
+        _sleepRemaining = null;
+        _player.pause();
+        _sleepFactor = 1;
+        _appliedVolume = -1;
+        _applyGain();
+        notifyListeners();
+      }
+    });
+  }
+
+  void _cancelSleepFade() {
+    _sleepFade?.cancel();
+    _sleepFade = null;
+    _sleepFiring = false;
+    _sleepFactor = 1;
+    _appliedVolume = -1;
   }
 
   /// Toggles shuffle without tearing down the audio source.
@@ -543,6 +752,8 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _tickThrottle?.cancel();
+    _sleepTick?.cancel();
+    _sleepFade?.cancel();
     _stateSub?.cancel();
     _positionSub?.cancel();
     _indexSub?.cancel();

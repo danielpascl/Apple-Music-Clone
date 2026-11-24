@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
 import '../services/library_store.dart';
+import '../services/playback_clock.dart';
 import '../services/player_controller.dart';
 import '../services/regions.dart';
 import '../services/search_router.dart';
@@ -16,6 +17,7 @@ import 'screens/radio_screen.dart';
 import 'screens/search_screen.dart';
 import 'widgets/aria_tab_bar.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/playback_options.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
@@ -505,6 +507,14 @@ class _RegionRow extends StatelessWidget {
 class _SettingsSheet extends StatelessWidget {
   const _SettingsSheet();
 
+  /// Sums up the two playback preferences in the row's detail slot, so the
+  /// sheet shows what a tap will change without opening it.
+  static String _playbackDetail(AppSettings settings) {
+    final speed = speedLabel(settings.playbackSpeed);
+    final fade = settings.crossfadeLabel;
+    return fade == 'Off' ? speed : '$speed · $fade';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -570,6 +580,12 @@ class _SettingsSheet extends StatelessWidget {
                     label: 'Lyrics Script',
                     detail: settings.lyricsScriptLabel,
                     onTap: () => _showLyricsScript(context, settings),
+                  ),
+                  _SettingsRow(
+                    icon: CupertinoIcons.speedometer,
+                    label: 'Playback',
+                    detail: _playbackDetail(settings),
+                    onTap: () => showPlaybackOptions(context),
                   ),
                 ],
               ),

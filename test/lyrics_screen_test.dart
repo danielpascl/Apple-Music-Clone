@@ -1,6 +1,7 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:aria/services/app_settings.dart';
+import 'package:aria/services/lyrics_resolver.dart';
 import 'package:aria/services/search_router.dart';
 import 'package:aria/services/yt_music_api.dart';
 import 'package:aria/ui/screens/lyrics_screen.dart';
@@ -79,12 +80,42 @@ MockClient _client({required bool hasLyrics}) => MockClient((req) async {
   });
 });
 
-Widget _harness(YtMusicApi api) => MultiProvider(
+/// Stands in for lrclib.net. [synced] is served from the search endpoint; a
+/// null value makes every lookup miss so the screen has to fall through to the
+/// catalogue provider.
+MockClient _lrcLib({String? synced}) => MockClient((req) async {
+  if (synced == null) return http.Response('not found', 404);
+  if (req.url.path == '/api/search') {
+    return _json([
+      {
+        'id': 1,
+        'trackName': 'Bertahan Lama',
+        'artistName': 'Bernadya',
+        'albumName': 'Sialnya, Hidup Harus Tetap Berjalan',
+        'duration': 210,
+        'instrumental': false,
+        'plainLyrics': 'Baris satu\nBaris dua',
+        'syncedLyrics': synced,
+      },
+    ]);
+  }
+  return http.Response('not found', 404);
+});
+
+Widget _harness(YtMusicApi api, {String? synced}) => MultiProvider(
   providers: [
     Provider<YtMusicApi>.value(value: api),
     ChangeNotifierProvider<AppSettings>(create: (_) => AppSettings()),
   ],
-  child: const CupertinoApp(home: LyricsScreen(song: _song)),
+  child: CupertinoApp(
+    home: LyricsScreen(
+      song: _song,
+      resolver: LyricsResolver(
+        api: api,
+        lrcLib: LrcLib(client: _lrcLib(synced: synced)),
+      ),
+    ),
+  ),
 );
 
 void main() {
@@ -119,6 +150,49 @@ void main() {
     expect(find.text('Bait pertama'), findsOneWidget);
     expect(find.text('Bait kedua'), findsOneWidget);
     expect(find.text('Sumber: LyricFind'), findsOneWidget);
+  });
+
+  testWidgets('timed words from lrclib become the karaoke view', (
+    tester,
+  ) async {
+    final api = YtMusicApi(client: _client(hasLyrics: true));
+    await tester.pumpWidget(
+      _harness(
+        api,
+        synced: '[00:04.00]Baris satu\n[00:09.50]Baris dua\n',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Baris satu'), findsOneWidget);
+    expect(find.text('Baris dua'), findsOneWidget);
+    // The provider that supplied the timing is credited, and the timeline nudge
+    // is only offered when there is a timeline to nudge.
+    expect(find.text('LRCLIB'), findsOneWidget);
+    expect(find.text('Timing None'), findsOneWidget);
+    expect(find.text('Sumber: LyricFind'), findsNothing);
+  });
+
+  testWidgets('the offset control steps and resets the timing', (tester) async {
+    final api = YtMusicApi(client: _client(hasLyrics: true));
+    await tester.pumpWidget(
+      _harness(api, synced: '[00:04.00]Baris satu\n[00:09.50]Baris dua\n'),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(CupertinoIcons.plus_circle));
+    await tester.pumpAndSettle();
+    expect(find.text('Timing +0.5s'), findsOneWidget);
+
+    await tester.tap(find.byIcon(CupertinoIcons.plus_circle));
+    await tester.pumpAndSettle();
+    expect(find.text('Timing +1.0s'), findsOneWidget);
+
+    // Tapping the readout is the reset, so a listener who has lost the thread
+    // does not have to count steps back.
+    await tester.tap(find.text('Timing +1.0s'));
+    await tester.pumpAndSettle();
+    expect(find.text('Timing None'), findsOneWidget);
   });
 
   testWidgets('a song without words explains itself instead of spinning', (

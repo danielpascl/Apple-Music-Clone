@@ -12,6 +12,7 @@ import '../widgets/aria_dialog.dart';
 import '../widgets/artwork.dart';
 import '../widgets/track_row.dart';
 import 'now_playing.dart';
+import 'listening_screen.dart';
 import 'spotify_import_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -144,6 +145,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   count: library.recents.length,
                   onTap: () => setState(() => _showRecents = true),
                 ),
+                const ListeningSummaryRow(),
                 const SizedBox(height: 24),
                 ShelfTitleRow(
                   title: 'My Albums',

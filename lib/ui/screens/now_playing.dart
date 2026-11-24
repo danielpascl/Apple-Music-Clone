@@ -3,12 +3,14 @@ import 'package:provider/provider.dart';
 
 import '../../models/song.dart';
 import '../../services/library_store.dart';
+import '../../services/playback_clock.dart';
 import '../../services/player_controller.dart';
 import '../../services/search_router.dart';
 import '../apple_theme.dart';
 import '../nav.dart';
 import '../widgets/aria_slider.dart';
 import '../widgets/artwork.dart';
+import '../widgets/playback_options.dart';
 import '../widgets/track_row.dart';
 import 'lyrics_screen.dart';
 
@@ -652,6 +654,18 @@ class _BottomActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = AppleColors.secondaryLabelOf(context);
+    final player = context.watch<PlayerController>();
+
+    // The label doubles as the readout, so an active speed or a running timer is
+    // visible without opening the sheet.
+    final speed = player.playbackSpeed;
+    final remaining = player.sleepRemaining;
+    final sleepLabel = player.sleepAtTrackEnd
+        ? 'Track end'
+        : remaining == null
+        ? 'Sleep'
+        : countdownLabel(remaining);
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
@@ -665,10 +679,22 @@ class _BottomActions extends StatelessWidget {
           ).push(LyricsScreen.route(song)),
         ),
         _Action(
-          icon: CupertinoIcons.tv,
-          label: 'AirPlay',
-          color: fg,
-          onTap: () {},
+          icon: CupertinoIcons.speedometer,
+          label: speedLabel(speed),
+          color: (speed - 1).abs() < 0.001
+              ? fg
+              : AppleColors.brandOf(context),
+          onTap: () => showPlaybackOptions(context),
+        ),
+        _Action(
+          icon: player.sleepArmed
+              ? CupertinoIcons.moon_fill
+              : CupertinoIcons.moon,
+          label: sleepLabel,
+          color: player.sleepArmed
+              ? AppleColors.brandOf(context)
+              : fg,
+          onTap: () => showPlaybackOptions(context),
         ),
       ],
     );
