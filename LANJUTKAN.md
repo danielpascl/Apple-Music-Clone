@@ -13,7 +13,7 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `7cd7db4` — "Batch 2: lyrics extras and line-picker share card" |
+| Commit terakhir | `a150fa9` — "Fix stale share-picker text across tracks" |
 | Analyze | bersih |
 | Test suite | **220/220 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
