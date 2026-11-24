@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **191/191 passing**.
+Last verified: analyze clean, `flutter test` **220/220 passing**.
 
 ## Portable SSD setup
 
@@ -55,7 +55,7 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 
 | # | Pillar | Status |
 |---|--------|--------|
-| 1 | Synced (karaoke) lyrics | ✅ done |
+| 1 | Synced (karaoke) lyrics + romanization, translation, share card | ✅ done |
 | 2 | Sleep timer + crossfade + playback speed | ✅ done |
 | 3 | Listening stats / "Aria Wrapped" | ✅ done |
 | 4 | Offline caching / downloads | ✅ done (Batch 1) |
@@ -65,26 +65,68 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 ## Roadmap batch
 
 SimpMusic parity is tracked in six batches; each one lands as its own commit with
-tests. Batch 1 is complete.
+tests. Batches 1 and 2 are complete.
 
 | Batch | Scope | Status |
 |---|---|---|
 | 1 | Downloads & offline playback | ✅ done |
-| 2 | Lyrics++ — word-by-word, romanization, translation, share image | ⬜ next |
-| 3 | Metadata & light social — SponsorBlock, Return YouTube Dislike, comments | ⬜ |
+| 2 | Lyrics++ — romanization, translation, blur focus, share card | ✅ done |
+| 3 | Metadata & light social — SponsorBlock, Return YouTube Dislike, comments | ⬜ next |
 | 4 | Discovery — Podcast, Moods & Genres, 1080p video + subtitles | ⬜ |
 | 5 | Library power tools — custom playlists, multi-account, local files, sort/filter | ⬜ |
 | 6 | Native — 10-band EQ → widget → Android Auto → Cast | ⬜ |
 
-## Pillar 1 — Synced lyrics
+Note: word-by-word karaoke is **already** in Pillar 1 (enhanced LRC parsing plus
+per-word fill), so Batch 2 covered the remaining lyrics work instead of redoing it.
+
+## Pillar 1 — Synced lyrics (Batch 2 additions included)
 
 - `lib/services/lrc.dart` — LRC parser (timestamps, repeated stamps, metadata tags, offset).
 - `lib/services/lyrics_resolver.dart` — LRCLIB first, then plain-text fallback; 6 h cache, 200 entries.
 - `lib/models/lyrics.dart` — synced + plain-text model.
+- `lib/services/lyrics_extras.dart` — `LyricsExtras` (per-line `romanizedAt`/`translatedAt`)
+  and `LyricsTranslator`. Talks to the **keyless** Google `translate_a/single` endpoint
+  (`client=gtx&dj=1&tl=…&dt=t&dt=rm`), 12 lines per request, separated by `｜` (U+FF5C)
+  so the answers line up. If the returned line count does not match, the batch halves
+  recursively down to one line rather than mis-pairing words. `src_translit` arrives
+  inside `sentences` as a trailing entry, and `trans` splits at sentence punctuation,
+  so all `trans` strings are concatenated before the separator is split on.
+- `lib/services/lyrics_share.dart` — `LyricsShareSelection`, the pure pick model.
+  Selection is a **contiguous range** (`first`/`last`), so gaps are unrepresentable;
+  `maxLines = 3`. Tapping the only picked line clears it, tapping an end shrinks from
+  that end, tapping strictly inside restarts at one line, tapping adjacent extends
+  unless full (then `onLimitReached` fires), anything else restarts.
+- `lib/ui/widgets/share_lyrics_sheet.dart` — `showShareLyrics` + `ShareLyricsSheet`
+  (picker ↔ preview, two steps in one sheet) and `ShareLyricsCard`.
+  The card is a fixed 340 dp because it is photographed; the preview scales it with
+  `FittedBox` instead of cropping. Its colour comes from `ArtworkPalette.of(...)` and
+  its ink is chosen by `computeLuminance() > 0.5`, so a pale cover never prints white
+  on white. Capture mounts the card in an `OverlayEntry` off-screen and removes it in
+  `finally`.
 - `lib/ui/screens/lyrics_screen.dart` — auto-scrolling karaoke view, tap-to-seek,
-  offset nudge (`AppSettings.lyricsOffset`), share-as-image via `share_plus`
-  (an `OverlayEntry` is mounted only during capture, then removed in `finally`).
-- Tests: `test/lrc_test.dart`, `test/lyrics_screen_test.dart` (resolver injected, no network).
+  offset nudge (`AppSettings.lyricsOffset`), sub-line rendering (romanisation at
+  white α0.62, translation at α0.78, 14 sp under a 21 sp body), `_LyricFocus`
+  (blur + alpha by distance, alpha applied **outside** the blur, unbounded
+  `TileMode.decal`), and share via the picker.
+- Settings: `AppSettings.lyricsTranslation` (`aria.lyricsTranslation`, `'off'` by
+  default), `AppSettings.lyricsRomanization` (`aria.lyricsRomanization`), plus
+  `wantsLyricsExtras` and `lyricsExtrasLabel`. The "Lyrics" row in the settings
+  sheet (`root_shell.dart`) opens `_showLyricsOptions`.
+- Tests: `test/lrc_test.dart`, `test/lyrics_screen_test.dart`, `test/lyrics_extras_test.dart`
+  (10), `test/lyrics_share_test.dart` (11), `test/share_lyrics_sheet_test.dart` (6),
+  `test/playback_settings_test.dart`.
+
+### Lyric-specific gotchas
+
+- `http.Response(String, 200)` encodes as **latin1**, so `utf8.decode(res.bodyBytes)`
+  throws and the translator silently returns empty. Build fixtures with
+  `http.Response.bytes(utf8.encode(json), 200)`.
+- The gtx endpoint needs `tl` even when only romanising; English stands in and its
+  translation is discarded.
+- Timed lines keep their blank spacer rows while `Lyrics.lines` drops them, so the
+  share picker must be fed `_timedDisplayLines(...)` — otherwise the preselected
+  index points at the wrong line once a song has an instrumental break.
+- `languageName('id')` returns `'Bahasa Indonesia'`, not `'Indonesian'`.
 
 ## Pillar 2 — Sleep timer, crossfade, speed
 

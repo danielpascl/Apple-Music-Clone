@@ -13,17 +13,17 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `572e20a` — "Batch 1: downloads and offline playback" |
+| Commit terakhir | `7cd7db4` — "Batch 2: lyrics extras and line-picker share card" |
 | Analyze | bersih |
-| Test suite | **191/191 lulus** |
+| Test suite | **220/220 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
 | SDK + emulator | lengkap di `E:`, AVD portabel, `flutter emulators` jalan |
-| Pilar 1 — Synced lyrics | ✅ selesai |
+| Pilar 1 — Synced lyrics + romanisasi + terjemahan + share card | ✅ selesai |
 | Pilar 2 — Sleep timer + crossfade + speed | ✅ selesai |
 | Pilar 3 — Listening stats / Aria Wrapped | ✅ selesai |
 | Pilar 4 — Offline caching / downloads | ✅ selesai (Batch 1) |
-| Batch 2 — Lyrics++ (word-by-word, romanisasi, terjemahan, share image) | ⬜ **berikutnya** |
-| Batch 3 — Metadata & light social (SponsorBlock, RYD, komentar) | ⬜ |
+| Batch 2 — Lyrics++ (romanisasi, terjemahan, blur focus, share card) | ✅ selesai |
+| Batch 3 — Metadata & light social (SponsorBlock, RYD, komentar) | ⬜ **berikutnya** |
 | Batch 4 — Discovery (Podcast, Moods & Genres, video 1080p) | ⬜ |
 | Batch 5 — Library power tools (playlist kustom, multi-akun, local files) | ⬜ |
 | Batch 6 — Native (EQ 10-band → widget → Android Auto → Cast) | ⬜ risiko tertinggi |
@@ -142,7 +142,7 @@ $flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
 Yang harus keluar:
 
 - Versi **3.35.7** (Dart 3.9.2)
-- **`All tests passed!`** dengan angka **191**
+- **`All tests passed!`** dengan angka **220**
 
 Kalau `--version` error `Unable to determine engine version` → bagian 3 belum
 dijalankan.
@@ -284,14 +284,16 @@ system-images sudah lengkap di `E:` dan AVD sudah portabel.
 Buka VS Code di `E:\code\dev\aria`, buka Copilot Chat, lalu tempel:
 
 ```text
-Baca HANDOFF.md di root project, lalu baca lib/services/download_store.dart,
-lib/services/download_manager.dart dan lib/ui/widgets/download_button.dart
+Baca HANDOFF.md di root project, lalu baca lib/services/lyrics_extras.dart,
+lib/services/lyrics_share.dart dan lib/ui/widgets/share_lyrics_sheet.dart
 sebagai contoh pola terbaru yang sudah dipakai.
 
 Konteks: app Flutter "Aria" — klien YouTube Music bergaya Apple Music (Cupertino).
 Upgrade mengikuti metodologi Amati-Tiru-Modifikasi, referensi SimpMusic (Kotlin/Compose).
-Pilar 1-4 (Batch 1: downloads & offline) selesai, test suite hijau 191/191, analyze bersih.
-Batch berikutnya: Batch 2 — Lyrics++ (word-by-word, romanisasi, terjemahan, share image).
+Pilar 1-4 (Batch 1: downloads & offline, Batch 2: lyrics extras & share card) selesai,
+test suite hijau 220/220, analyze bersih.
+Batch berikutnya: Batch 3 — Metadata & light social (SponsorBlock, Return YouTube
+Dislike, komentar).
 
 Project ada di SSD portable. Sebelum mulai, konfirmasi:
   $env:PUB_CACHE, $env:GRADLE_USER_HOME, $env:ANDROID_HOME, $env:JAVA_HOME
@@ -332,6 +334,9 @@ Aturan yang harus diikuti:
 | `aria\lib\services\download_manager.dart` | Fetch byte serial, probe panjang, refresh URL, cancel kooperatif |
 | `aria\lib\ui\widgets\download_button.dart` | `DownloadButton`, `DownloadBadge`, `downloadActions` |
 | `aria\lib\ui\screens\downloads_screen.dart` | Halaman kelola unduhan |
+| `aria\lib\services\lyrics_extras.dart` | `LyricsExtras` + `LyricsTranslator` (gtx, batch 12 baris) |
+| `aria\lib\services\lyrics_share.dart` | `LyricsShareSelection` — model pilih baris (maks 3, harus berurutan) |
+| `aria\lib\ui\widgets\share_lyrics_sheet.dart` | Sheet pilih baris → preview kartu → share |
 | `aria\lib\ui\screens\listening_screen.dart` | Contoh pola screen |
 | `aria\lib\main.dart` | Urutan provider + cara store di-attach |
 | `aria\lib\ui\apple_theme.dart` | Semua token warna & tipografi |
