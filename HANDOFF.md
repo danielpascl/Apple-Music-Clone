@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **170/170 passing**.
+Last verified: analyze clean, `flutter test` **191/191 passing**.
 
 ## Portable SSD setup
 
@@ -58,9 +58,23 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 1 | Synced (karaoke) lyrics | ✅ done |
 | 2 | Sleep timer + crossfade + playback speed | ✅ done |
 | 3 | Listening stats / "Aria Wrapped" | ✅ done |
-| 4 | Offline caching / downloads | ⬜ next |
-| 5 | 10-band equalizer | ⬜ needs native plugin |
-| 6 | Home-screen widgets + Android Auto | ⬜ native work, highest risk |
+| 4 | Offline caching / downloads | ✅ done (Batch 1) |
+| 5 | 10-band equalizer | ⬜ Batch 6 |
+| 6 | Home-screen widgets + Android Auto | ⬜ Batch 6, highest risk |
+
+## Roadmap batch
+
+SimpMusic parity is tracked in six batches; each one lands as its own commit with
+tests. Batch 1 is complete.
+
+| Batch | Scope | Status |
+|---|---|---|
+| 1 | Downloads & offline playback | ✅ done |
+| 2 | Lyrics++ — word-by-word, romanization, translation, share image | ⬜ next |
+| 3 | Metadata & light social — SponsorBlock, Return YouTube Dislike, comments | ⬜ |
+| 4 | Discovery — Podcast, Moods & Genres, 1080p video + subtitles | ⬜ |
+| 5 | Library power tools — custom playlists, multi-account, local files, sort/filter | ⬜ |
+| 6 | Native — 10-band EQ → widget → Android Auto → Cast | ⬜ |
 
 ## Pillar 1 — Synced lyrics
 
@@ -112,20 +126,42 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 
 `ListenStats.attach()` takes a `Listenable` plus three closures instead of a
 `PlayerController`. That keeps the store dependency-free and makes `recordTick`
-directly unit-testable. Reuse this pattern for Pillar 4.
+directly unit-testable. `DownloadStore` follows the same shape.
 
-## Pillar 4 — Offline caching (next)
+## Pillar 4 — Offline caching (done, Batch 1)
 
-Suggested shape:
+- `lib/services/download_store.dart` — `ChangeNotifier` index of finished downloads
+  under `aria.downloads.v1`. Only completed files are recorded; a half-written file
+  is worthless after a relaunch. Debounced save (2 s) plus `_flush()` on dispose.
+  `pathOf()` sanitises the song id and appends `.m4a`.
+- `lib/services/download_manager.dart` — serial fetcher. `_probeLength()` sends a
+  one-byte ranged request first, because the CDN answers 403 for a range running
+  past EOF. A 403/410/404 mid-transfer triggers exactly one
+  `resolveUrl(force: true)` before failing with "Link expired". Writes `.part`,
+  then renames. `cancel()` is cooperative: a `_cancelled` set is checked at chunk
+  boundaries so the sink is never closed from another task; `cancel`/`delete` then
+  `await _inflight[song.id]` so callers can restart immediately. Progress is
+  published at most every 250 ms.
+- `lib/ui/widgets/download_button.dart` — `DownloadButton` (tap: start / cancel /
+  remove with confirm), `DownloadBadge` (non-interactive row marker, so lists do
+  not become button strips), `downloadActions` (action-sheet entries), and the
+  `_ProgressRing` painter.
+- `lib/ui/screens/downloads_screen.dart` — "Downloading" and "On This Device"
+  sections, per-row progress, retry, cancel, Edit → Remove All, `formatBytes()`.
+- `lib/services/player_controller.dart` — new `String? Function(Song)? localPath`
+  parameter and `_sourceFor()`. A cached track skips URL resolution and prefetch
+  entirely and plays via `AudioSource.file`. `readyPath()` is asked **per track**,
+  not once when the queue is built, so a download finishing mid-queue is picked up
+  on the next load without rebuilding the `ConcatenatingAudioSource`.
+- Wired into `library_screen`, `collection_screen`, `artist_screen`,
+  `search_screen` and the `Settings` sheet in `root_shell.dart`.
+- Files live in `getApplicationSupportDirectory()/downloads/` — app-private, so
+  `targetSdk 36` scoped storage is respected with no runtime permissions.
 
-1. Build on `ConcatenatingAudioSource` / `YtAudioSource`: when a stream URL is
-   resolved, optionally download to `path_provider`'s application-support dir and
-   play from disk on subsequent loads.
-2. A `DownloadStore extends ChangeNotifier` following the `ListenStats` pattern
-   (pure, injectable, JSON index, debounced save).
-3. UI: a download button beside `TrackRow`, plus a "Downloads" row in Library and a
-   download-manager footer with progress + cancel.
-4. Respect `targetSdk 36` scoped storage — write only to app-private directories.
+Widget-test note: screens are rendered without the download providers, so every
+lookup in `download_button.dart` uses `Provider.of<DownloadStore?>(context)`.
+A nullable `T` returns `null` instead of throwing `ProviderNotFoundException`,
+and the widget falls back to its resting state.
 
 ## Pillar 5 — Equalizer
 
@@ -150,3 +186,8 @@ that degrades to "Unavailable on this device" elsewhere.
 - Inject `MockClient` for `YtMusicApi`; real HTTP returns 400 under the test binding.
 - Ticks in `ListenStats` tests must be ≤ 2 s apart, and the first tick of a song only
   establishes the baseline position.
+- `await StreamController.close()` deadlocks when the consumer already dropped its
+  subscription — the close future only completes once a listener sees the done
+  event. Use `unawaited(close())` after the trigger.
+- Download tests use `Directory.systemTemp.createTemp` for the cache dir and a fake
+  resolver closure instead of a real `YtMusicApi`.

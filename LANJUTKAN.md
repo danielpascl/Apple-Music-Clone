@@ -13,17 +13,20 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `99ff18a` — "Guide: measured Gradle cache facts, emulator gap, offline build proof" |
+| Commit terakhir | `620e4dd` — "Batch 1: downloads and offline playback" |
 | Analyze | bersih |
-| Test suite | **170/170 lulus** |
+| Test suite | **191/191 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
 | SDK + emulator | lengkap di `E:`, AVD portabel, `flutter emulators` jalan |
 | Pilar 1 — Synced lyrics | ✅ selesai |
 | Pilar 2 — Sleep timer + crossfade + speed | ✅ selesai |
 | Pilar 3 — Listening stats / Aria Wrapped | ✅ selesai |
-| Pilar 4 — Offline caching / downloads | ⬜ **berikutnya** |
-| Pilar 5 — Equalizer 10-band | ⬜ perlu plugin native |
-| Pilar 6 — Widget + Android Auto | ⬜ kerja native, risiko tertinggi |
+| Pilar 4 — Offline caching / downloads | ✅ selesai (Batch 1) |
+| Batch 2 — Lyrics++ (word-by-word, romanisasi, terjemahan, share image) | ⬜ **berikutnya** |
+| Batch 3 — Metadata & light social (SponsorBlock, RYD, komentar) | ⬜ |
+| Batch 4 — Discovery (Podcast, Moods & Genres, video 1080p) | ⬜ |
+| Batch 5 — Library power tools (playlist kustom, multi-akun, local files) | ⬜ |
+| Batch 6 — Native (EQ 10-band → widget → Android Auto → Cast) | ⬜ risiko tertinggi |
 
 Detail teknis tiap pilar ada di `E:\code\dev\aria\HANDOFF.md`.
 
@@ -139,7 +142,7 @@ $flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
 Yang harus keluar:
 
 - Versi **3.35.7** (Dart 3.9.2)
-- **`All tests passed!`** dengan angka **170**
+- **`All tests passed!`** dengan angka **191**
 
 Kalau `--version` error `Unable to determine engine version` → bagian 3 belum
 dijalankan.
@@ -281,12 +284,14 @@ system-images sudah lengkap di `E:` dan AVD sudah portabel.
 Buka VS Code di `E:\code\dev\aria`, buka Copilot Chat, lalu tempel:
 
 ```text
-Baca HANDOFF.md di root project, lalu baca lib/services/listen_stats.dart
-dan lib/ui/screens/listening_screen.dart sebagai contoh pola yang sudah dipakai.
+Baca HANDOFF.md di root project, lalu baca lib/services/download_store.dart,
+lib/services/download_manager.dart dan lib/ui/widgets/download_button.dart
+sebagai contoh pola terbaru yang sudah dipakai.
 
 Konteks: app Flutter "Aria" — klien YouTube Music bergaya Apple Music (Cupertino).
 Upgrade mengikuti metodologi Amati-Tiru-Modifikasi, referensi SimpMusic (Kotlin/Compose).
-Pilar 1-3 selesai, test suite hijau 170/170, analyze bersih.
+Pilar 1-4 (Batch 1: downloads & offline) selesai, test suite hijau 191/191, analyze bersih.
+Batch berikutnya: Batch 2 — Lyrics++ (word-by-word, romanisasi, terjemahan, share image).
 
 Project ada di SSD portable. Sebelum mulai, konfirmasi:
   $env:PUB_CACHE, $env:GRADLE_USER_HOME, $env:ANDROID_HOME, $env:JAVA_HOME
@@ -322,7 +327,11 @@ Aturan yang harus diikuti:
 | File | Isi |
 |---|---|
 | `aria\HANDOFF.md` | Detail teknis semua pilar + setup portable |
-| `aria\lib\services\listen_stats.dart` | Contoh pola store — tiru untuk Pilar 4 |
+| `aria\lib\services\listen_stats.dart` | Contoh pola store — tiru untuk store baru |
+| `aria\lib\services\download_store.dart` | Indeks unduhan persisten (pola store + persist) |
+| `aria\lib\services\download_manager.dart` | Fetch byte serial, probe panjang, refresh URL, cancel kooperatif |
+| `aria\lib\ui\widgets\download_button.dart` | `DownloadButton`, `DownloadBadge`, `downloadActions` |
+| `aria\lib\ui\screens\downloads_screen.dart` | Halaman kelola unduhan |
 | `aria\lib\ui\screens\listening_screen.dart` | Contoh pola screen |
 | `aria\lib\main.dart` | Urutan provider + cara store di-attach |
 | `aria\lib\ui\apple_theme.dart` | Semua token warna & tipografi |
