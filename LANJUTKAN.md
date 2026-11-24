@@ -13,7 +13,7 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `620e4dd` — "Batch 1: downloads and offline playback" |
+| Commit terakhir | `572e20a` — "Batch 1: downloads and offline playback" |
 | Analyze | bersih |
 | Test suite | **191/191 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
