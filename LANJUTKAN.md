@@ -13,7 +13,7 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `9b8bcc0` — "Document portable SSD setup and register new Windows plugins" |
+| Commit terakhir | `3d2301d` — "Add LANJUTKAN.md cross-machine continuation guide" |
 | Analyze | bersih |
 | Test suite | **170/170 lulus** |
 | Pilar 1 — Synced lyrics | ✅ selesai |
@@ -61,6 +61,8 @@ Verifikasi di jendela baru:
 "PUB_CACHE         = $env:PUB_CACHE"
 "GRADLE_USER_HOME  = $env:GRADLE_USER_HOME"
 "ANDROID_HOME      = $env:ANDROID_HOME"
+"ANDROID_SDK_ROOT  = $env:ANDROID_SDK_ROOT"
+"ANDROID_USER_HOME = $env:ANDROID_USER_HOME"
 "JAVA_HOME         = $env:JAVA_HOME"
 ```
 
@@ -69,7 +71,32 @@ ulangi dari awal bagian 2.
 
 ---
 
-## 3. Verifikasi baseline
+## 3. WAJIB — perbaiki git `safe.directory`
+
+**Jangan lewati langkah ini.** SSD ini exFAT, jadi Windows tidak mencatat
+ownership file. Git menolak semua repo di sini, dan yang paling penting:
+**Flutter SDK di `tools\flutter` juga repo git**, jadi tanpa langkah ini
+`flutter --version` / `flutter test` langsung gagal dengan
+`Error: Unable to determine engine version`.
+
+Jalankan sekali per PC (tidak perlu admin):
+
+```powershell
+git config --global --add safe.directory E:/code/dev/aria
+git config --global --add safe.directory E:/code/dev/tools/flutter
+```
+
+Cek hasilnya:
+
+```powershell
+git config --global --get-all safe.directory
+```
+
+Harus keluar dua baris persis seperti di atas, dengan **garis miring `/`**.
+
+---
+
+## 4. Verifikasi baseline
 
 ```powershell
 cd E:\code\dev\aria
@@ -83,21 +110,10 @@ Yang harus keluar:
 - Versi **3.35.7** (Dart 3.9.2)
 - **`All tests passed!`** dengan angka **170**
 
+Kalau `--version` error `Unable to determine engine version` → bagian 3 belum
+dijalankan.
 Kalau angka test berbeda → jangan lanjut, ada file yang tidak ter-copy.
 Kalau error `ProviderNotFoundException` atau path aneh → bagian 6.
-
----
-
-## 4. Cek git (kalau git protes soal ownership)
-
-Windows sering menolak repo yang dibuat di mesin lain. Kalau `git status` error
-`dubious ownership`, jalankan sekali:
-
-```powershell
-git config --global --add safe.directory E:/code/dev/aria
-git config --global --add safe.directory E:/code/dev/tools/flutter
-git config --global --add safe.directory E:/code/dev/pub-cache
-```
 
 ---
 
@@ -155,7 +171,7 @@ cd E:\code\dev\aria
 @'
 sdk.dir=E:/code/dev/tooling/android-sdk
 flutter.sdk=E:/code/dev/tools/flutter
-flutter.buildMode=release
+flutter.buildMode=debug
 flutter.versionName=1.0.0
 flutter.versionCode=1
 '@ | Set-Content -Path android\local.properties -Encoding ascii
@@ -166,6 +182,21 @@ Pakai **garis miring `/`**, bukan `\\`. Itu wajib.
 ### Test jalan tapi sangat lambat (>2 menit)
 
 Cek `$env:PUB_CACHE` tidak kosong. Kalau kosong, Dart membaca cache lama di `C:`.
+
+### Cache lama masih menumpuk di `C:`
+
+Kalau SSD ini pernah dipakai di PC yang sama dengan Flutter di `C:`, sisa cache
+lama masih ada dan makan tempat (bukan error, hanya boros):
+
+```powershell
+"{0:N0} MB  pub"     -f ((Get-ChildItem "$env:LOCALAPPDATA\Pub\Cache" -Recurse -File -EA 0 | Measure-Object Length -Sum).Sum/1MB)
+"{0:N0} MB  gradle"  -f ((Get-ChildItem "$env:USERPROFILE\.gradle" -Recurse -File -EA 0 | Measure-Object Length -Sum).Sum/1MB)
+"{0:N0} MB  android" -f ((Get-ChildItem "$env:USERPROFILE\.android" -Recurse -File -EA 0 | Measure-Object Length -Sum).Sum/1MB)
+"{0:N0} MB  sdk"     -f ((Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk" -Recurse -File -EA 0 | Measure-Object Length -Sum).Sum/1MB)
+```
+
+Kalau semuanya sudah terbaca dari `E:` dan test hijau, folder-folder itu aman
+dihapus — **kecuali** `C:\...\Android\Sdk` kalau ada tool lain yang memakainya:
 
 ---
 
@@ -184,6 +215,8 @@ Pilar 1-3 selesai, test suite hijau 170/170, analyze bersih.
 Project ada di SSD portable. Sebelum mulai, konfirmasi:
   $env:PUB_CACHE, $env:GRADLE_USER_HOME, $env:ANDROID_HOME, $env:JAVA_HOME
 sudah terisi dan flutter --version menunjukkan 3.35.7.
+Kalau flutter --version error "Unable to determine engine version", jalankan dulu:
+  git config --global --add safe.directory E:/code/dev/tools/flutter
 
 Tugas: kerjakan Pilar 4 (offline caching / downloads) sesuai rencana di HANDOFF.md.
 
@@ -226,3 +259,7 @@ Aturan yang harus diikuti:
 6. Tool create-file menolak path yang sudah ada — pakai edit, atau
    `Remove-Item` lalu tulis ulang.
 7. Commit setiap selesai satu pilar, jangan menumpuk.
+8. SSD ini **exFAT** — tidak ada ownership, tidak ada permission POSIX, dan
+   symlink butuh Developer Mode. Jangan mengandalkan `chmod` atau file mode git.
+9. Setiap kali SSD pindah PC, `safe.directory` harus di-set ulang (bagian 3).
+   Itu bukan opsional — tanpa itu Flutter SDK tidak bisa dipakai sama sekali.
