@@ -13,9 +13,9 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `bd7a2f7` — "Show the music video in the player with optional captions" |
+| Commit terakhir | `544b891` — "Add a device-driven equalizer with presets and a fader sheet" |
 | Analyze | bersih |
-| Test suite | **372/372 lulus** |
+| Test suite | **393/393 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
 | SDK + emulator | lengkap di `E:`, AVD portabel, `flutter emulators` jalan |
 | Pilar 1 — Synced lyrics + romanisasi + terjemahan + share card | ✅ selesai |
@@ -25,7 +25,7 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Batch 2 — Lyrics++ (romanisasi, terjemahan, blur focus, share card) | ✅ selesai |
 | Batch 3 — Library & discovery (3A reorder/sort, 3B impor lokal, 3C moods/genre/podcast, 3D scrobbling) | ✅ selesai |
 | Batch 4 — Video playback + subtitle | ✅ selesai |
-| Batch 5 — Native: EQ 10-band | ⬜ **berikutnya** |
+| Batch 5 — Equalizer (band mengikuti device, preset, sheet fader) | ✅ selesai |
 | Batch 6 — Native: widget → Android Auto → Cast | ⬜ risiko tertinggi |
 
 Detail teknis tiap pilar ada di `E:\code\dev\aria\HANDOFF.md`.
@@ -142,7 +142,7 @@ $flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
 Yang harus keluar:
 
 - Versi **3.35.7** (Dart 3.9.2)
-- **`All tests passed!`** dengan angka **372**
+- **`All tests passed!`** dengan angka **393**
 
 Kalau `--version` error `Unable to determine engine version` → bagian 3 belum
 dijalankan.
@@ -157,10 +157,10 @@ Pemanasan Gradle sudah diselesaikan di mesin ini dan diverifikasi **offline**:
 
 | Hal | Nilai terukur |
 |---|---|
-| Ukuran `gradle-home` | **5.347 MB** (49.435 file) |
+| Ukuran `gradle-home` | **5.827 MB** (53.794 file) |
 | Build APK pertama (butuh internet) | ~38 menit |
 | Build ulang `--offline` | **95 detik, BUILD SUCCESSFUL** |
-| APK hasil | `build\app\outputs\flutter-apk\app-debug.apk` — 145,7 MB |
+| APK hasil | `build\app\outputs\flutter-apk\app-debug.apk` — 149,7 MB |
 
 Catatan: angka "~2.5 GB" di versi panduan sebelumnya **salah**. Engine artifact
 Flutter, NDK 27, dan toolchain AGP membuat cache final jauh lebih besar. Jangan
@@ -290,10 +290,10 @@ sebagai contoh pola terbaru yang sudah dipakai.
 
 Konteks: app Flutter "Aria" — klien YouTube Music bergaya Apple Music (Cupertino).
 Upgrade mengikuti metodologi Amati-Tiru-Modifikasi, referensi SimpMusic (Kotlin/Compose).
-Pilar 1-4 (Batch 1: downloads & offline, Batch 2: lyrics extras & share card,
-Batch 3: library & discovery + scrobbling, Batch 4: video playback + subtitles)
-selesai, test suite hijau 372/372, analyze bersih.
-Batch berikutnya: Batch 5 — Native EQ 10-band.
+Pilar 1-5 (Batch 1: downloads & offline, Batch 2: lyrics extras & share card,
+Batch 3: library & discovery + scrobbling, Batch 4: video playback + subtitles,
+Batch 5: equalizer) selesai, test suite hijau 393/393, analyze bersih.
+Batch berikutnya: Batch 6 — widget home screen → Android Auto → Cast.
 
 Project ada di SSD portable. Sebelum mulai, konfirmasi:
   $env:PUB_CACHE, $env:GRADLE_USER_HOME, $env:ANDROID_HOME, $env:JAVA_HOME
@@ -340,6 +340,8 @@ Aturan yang harus diikuti:
 | `aria\lib\ui\screens\listening_screen.dart` | Contoh pola screen |
 | `aria\lib\models\subtitle.dart` | Parser SRT + WebVTT (deteksi format dari isi, bukan ekstensi) |
 | `aria\lib\ui\widgets\video_stage.dart` | Slot artwork yang bisa jadi video; audio tetap dari player asli |
+| `aria\lib\services\equalizer_service.dart` | `EqualizerService`, preset dari posisi log-frekuensi, persist gain |
+| `aria\lib\ui\widgets\equalizer_sheet.dart` | Sheet EQ: switch, preset, fader vertikal per band device |
 | `aria\lib\main.dart` | Urutan provider + cara store di-attach |
 | `aria\lib\ui\apple_theme.dart` | Semua token warna & tipografi |
 | `aria\lib\services\player_controller.dart` | Ownership crossfade/speed/sleep |
