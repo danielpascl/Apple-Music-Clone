@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:palette_generator/palette_generator.dart';
+
+import 'artwork_source.dart';
 
 /// Apple Music–style colour tokens. Every token resolves against the ambient
 /// [Brightness] so the same widget code works in light and dark mode.
@@ -268,7 +271,7 @@ class ArtworkPalette {
   }
 
   static Future<Color> fromUrl(String url, Brightness brightness) =>
-      of(NetworkImage(url), brightness);
+      of(artworkImageProvider(url) ?? const NetworkImage(''), brightness);
 }
 
 /// Small helpers used across screens.
@@ -365,13 +368,21 @@ class ArtworkBackdrop extends StatelessWidget {
                 sigmaY: blurSigma,
                 tileMode: TileMode.clamp,
               ),
-              child: Image.network(
-                imageUrl,
-                fit: BoxFit.cover,
-                cacheWidth: decodeWidth,
-                filterQuality: FilterQuality.medium,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
+              child: isFileArtwork(imageUrl)
+                  ? Image.file(
+                      File(artworkFilePath(imageUrl)),
+                      fit: BoxFit.cover,
+                      cacheWidth: decodeWidth,
+                      filterQuality: FilterQuality.medium,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    )
+                  : Image.network(
+                      imageUrl,
+                      fit: BoxFit.cover,
+                      cacheWidth: decodeWidth,
+                      filterQuality: FilterQuality.medium,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
             ),
           ),
         DecoratedBox(decoration: veil),

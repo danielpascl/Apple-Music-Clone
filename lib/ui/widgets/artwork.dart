@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 
 import '../apple_theme.dart';
+import '../artwork_source.dart';
 
 /// Square artwork with a graceful placeholder and a subtle shadow.
 class AlbumArt extends StatelessWidget {
@@ -33,18 +35,7 @@ class AlbumArt extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius),
       child: imageUrl.isEmpty
           ? _placeholder(context)
-          : CachedNetworkImage(
-              imageUrl: imageUrl,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              memCacheWidth: decodeAt,
-              maxWidthDiskCache: decodeAt,
-              filterQuality: FilterQuality.medium,
-              fadeInDuration: const Duration(milliseconds: 180),
-              placeholder: (_, __) => _placeholder(context),
-              errorWidget: (_, __, ___) => _placeholder(context),
-            ),
+          : _image(context, decodeAt),
     );
 
     final boxed = SizedBox(width: size, height: size, child: art);
@@ -63,6 +54,34 @@ class AlbumArt extends StatelessWidget {
         ],
       ),
       child: art,
+    );
+  }
+
+  /// Covers have two sources: the catalogue's URLs and the picture embedded in
+  /// a file the user imported, which is cached as a `file://` URI.
+  Widget _image(BuildContext context, int decodeAt) {
+    if (isFileArtwork(imageUrl)) {
+      return Image.file(
+        File(artworkFilePath(imageUrl)),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: decodeAt,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, __, ___) => _placeholder(context),
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: imageUrl,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      memCacheWidth: decodeAt,
+      maxWidthDiskCache: decodeAt,
+      filterQuality: FilterQuality.medium,
+      fadeInDuration: const Duration(milliseconds: 180),
+      placeholder: (_, __) => _placeholder(context),
+      errorWidget: (_, __, ___) => _placeholder(context),
     );
   }
 
@@ -103,20 +122,31 @@ class ArtistAvatar extends StatelessWidget {
       ),
     );
 
-    return ClipOval(
-      child: imageUrl.isEmpty
-          ? fill
-          : CachedNetworkImage(
-              imageUrl: imageUrl,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              memCacheWidth: decodeAt,
-              maxWidthDiskCache: decodeAt,
-              filterQuality: FilterQuality.medium,
-              placeholder: (_, __) => fill,
-              errorWidget: (_, __, ___) => fill,
-            ),
+    return ClipOval(child: imageUrl.isEmpty ? fill : _image(decodeAt, fill));
+  }
+
+  Widget _image(int decodeAt, Widget fallback) {
+    if (isFileArtwork(imageUrl)) {
+      return Image.file(
+        File(artworkFilePath(imageUrl)),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: decodeAt,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: imageUrl,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      memCacheWidth: decodeAt,
+      maxWidthDiskCache: decodeAt,
+      filterQuality: FilterQuality.medium,
+      placeholder: (_, __) => fallback,
+      errorWidget: (_, __, ___) => fallback,
     );
   }
 }

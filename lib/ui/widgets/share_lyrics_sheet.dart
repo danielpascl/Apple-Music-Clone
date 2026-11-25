@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../models/song.dart';
 import '../../services/lyrics_share.dart';
 import '../apple_theme.dart';
+import '../artwork_source.dart';
 
 /// Opens the share sheet for [lines], picking up to three of them.
 ///
@@ -108,10 +109,9 @@ class _ShareLyricsSheetState extends State<ShareLyricsSheet> {
   /// colour instead of a fixed gradient every card would share.
   Future<void> _resolveTint() async {
     if (widget.song.imageUrl.isEmpty) return;
-    final tint = await ArtworkPalette.of(
-      CachedNetworkImageProvider(widget.song.imageUrl),
-      Brightness.dark,
-    );
+    final provider = artworkImageProvider(widget.song.imageUrl);
+    if (provider == null) return;
+    final tint = await ArtworkPalette.of(provider, Brightness.dark);
     if (!mounted) return;
     setState(() => _tint = tint);
   }

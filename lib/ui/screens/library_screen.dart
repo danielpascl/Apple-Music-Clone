@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../models/collection.dart';
 import '../../models/song.dart';
 import '../../services/library_store.dart';
+import '../../services/local_library.dart';
 import '../../services/player_controller.dart';
 import '../../services/download_store.dart';
 import '../apple_theme.dart';
@@ -16,6 +17,7 @@ import '../widgets/track_row.dart';
 import 'now_playing.dart';
 import 'downloads_screen.dart';
 import 'listening_screen.dart';
+import 'local_import_screen.dart';
 import 'spotify_import_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -39,6 +41,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final songs = _showRecents ? library.recents : library.favourites;
     final heading = _showRecents ? 'Recently Played' : 'Favourites';
     final downloadCount = context.watch<DownloadStore?>()?.count;
+    final local = context.watch<LocalLibrary?>();
 
     return CupertinoPageScaffold(
       backgroundColor: AppleColors.backgroundOf(context),
@@ -225,6 +228,43 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       onTap: () => openCollection(context, playlist),
                       onMore: () => _importActions(playlist),
                     ),
+                const SizedBox(height: 24),
+                ShelfTitleRow(
+                  title: 'On this Device',
+                  count: local?.count ?? 0,
+                  trailing: CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(30, 30),
+                    onPressed: () => showLocalImport(context),
+                    child: Icon(
+                      CupertinoIcons.add_circled,
+                      size: 25,
+                      color: AppleColors.brandOf(context),
+                    ),
+                  ),
+                ),
+                if (local == null || local.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                    child: Text(
+                      'Play files you already own. Aria reads their tags and '
+                      'covers, then plays them straight from storage.',
+                      style: AppleText.footnote(context),
+                    ),
+                  )
+                else ...[
+                  _AlbumRow(
+                    album: local.files,
+                    onTap: () => openCollection(context, local.files),
+                    onMore: () => _localActions(local.files),
+                  ),
+                  for (final album in local.collections)
+                    _AlbumRow(
+                      album: album,
+                      onTap: () => openCollection(context, album),
+                      onMore: () => _localActions(album),
+                    ),
+                ],
                 SizedBox(height: context.overlayInset + 24),
               ],
             ),
@@ -385,6 +425,49 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (confirmed != true || !mounted) return;
     await context.read<LibraryStore>().deleteImport(playlist.id);
   }
+
+  /// Local rows point at files the user owns, so "remove" only forgets the
+  /// entry — nothing is deleted from storage. The sheet says so, because a
+  /// library button that appears to delete music is a scary button.
+  void _localActions(Collection collection) {
+    final local = context.read<LocalLibrary?>();
+    if (local == null) return;
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (sheetContext) => CupertinoActionSheet(
+        title: Text(
+          collection.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        message: Text(
+          '${collection.songs.length} songs · files stay on this device',
+        ),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              showLocalImport(context);
+            },
+            child: const Text('Add More Files…'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              local.removeCollection(collection.id);
+            },
+            child: const Text('Remove from Aria'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(sheetContext).pop(),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+  }
 }
 
 /// Compact album row for the Library's "My Albums" list.
@@ -523,12 +606,26 @@ class ShelfTitleRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
       child: Row(
         children: [
-          Text(title, style: AppleText.title2(context)),
-          if (count != null) ...[
-            const SizedBox(width: 6),
-            Text('$count', style: AppleText.subhead(context)),
-          ],
-          const Spacer(),
+          // A shelf title can be long ("On this Device"), so it yields to the
+          // buttons on the right instead of overflowing the row.
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppleText.title2(context),
+                  ),
+                ),
+                if (count != null) ...[
+                  const SizedBox(width: 6),
+                  Text('$count', style: AppleText.subhead(context)),
+                ],
+              ],
+            ),
+          ),
           if (trailing != null) trailing!,
           if (onPlayAll != null)
             CupertinoButton(

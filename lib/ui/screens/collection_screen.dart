@@ -8,6 +8,7 @@ import '../../models/song.dart';
 import '../../services/collection_sort.dart';
 import '../../services/yt_music_api.dart';
 import '../../services/library_store.dart';
+import '../../services/local_library.dart';
 import '../../services/player_controller.dart';
 import '../apple_theme.dart';
 import '../nav.dart';
@@ -62,9 +63,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
     // YouTube, and change while the screen is open, so they are always re-read
     // from there.
     if (_isLocal) {
-      final album = context.read<LibraryStore>().albumById(
-        widget.collection.id,
-      );
+      final album = _isOnDevice
+          ? context.read<LocalLibrary>().collectionById(widget.collection.id)
+          : context.read<LibraryStore>().albumById(widget.collection.id);
       setState(() {
         _detail = album ?? widget.collection;
         _loading = false;
@@ -108,17 +109,23 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   bool get _isGenre => widget.collection.id.startsWith('genre:');
 
-  /// Backed by the library store rather than a network fetch.
+  /// Files imported from device storage; these are stored apart from the
+  /// library store because they also carry a path on disk.
+  bool get _isOnDevice => widget.collection.id.startsWith('local:');
+
+  /// Backed by a store rather than a network fetch.
   bool get _isLocal =>
       widget.collection.id.startsWith('user:') ||
-      widget.collection.id.startsWith('import:');
+      widget.collection.id.startsWith('import:') ||
+      _isOnDevice;
 
   bool get _isImport => widget.collection.id.startsWith('import:');
 
-  /// Only a hand-made album can be rearranged: imports are refreshed by
+  /// Only lists the user owns can be rearranged: imports are refreshed by
   /// re-importing and network collections come back in the source's order.
   bool get _canReorder =>
-      widget.collection.id.startsWith('user:') &&
+      (widget.collection.id.startsWith('user:') ||
+          (widget.collection.id.startsWith('local:album:'))) &&
       (_detail?.songs.length ?? 0) > 1;
 
   bool get _canSort => (_detail?.songs.length ?? 0) > 1;
@@ -192,12 +199,31 @@ class _CollectionScreenState extends State<CollectionScreen> {
       songs.insert(target, songs.removeAt(oldIndex));
       _detail = detail.copyWith(songs: songs, songCount: songs.length);
     });
+    if (_isOnDevice) {
+      final saved = await context.read<LocalLibrary>().reorder(
+        songs.map((s) => s.id).toList(),
+      );
+      if (!saved && mounted) _load();
+      return;
+    }
     final saved = await context.read<LibraryStore>().reorderAlbumSong(
       detail.id,
       oldIndex,
       newIndex,
     );
     if (!saved && mounted) _load();
+  }
+
+  /// Forgets an imported file. The audio file itself is left alone — it is the
+  /// user's, and deleting it from disk behind their back would be rude.
+  Future<void> _removeLocal(Song song) async {
+    await context.read<LocalLibrary>().removeSongs([song.id]);
+    if (!mounted) return;
+    if ((_detail?.songs.length ?? 0) <= 1) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    _load();
   }
 
   /// Apple Music's "+" means "keep this in my library". Aria has no cloud
@@ -472,6 +498,15 @@ class _CollectionScreenState extends State<CollectionScreen> {
               },
               child: const Text('Remove from Album'),
             ),
+          if (_isOnDevice)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () {
+                Navigator.of(sheetContext).pop();
+                _removeLocal(song);
+              },
+              child: const Text('Remove from Aria'),
+            ),
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.of(sheetContext).pop();
@@ -487,11 +522,13 @@ class _CollectionScreenState extends State<CollectionScreen> {
             },
             child: const Text('Play Now'),
           ),
-          ...downloadActions(
-            context: context,
-            song: song,
-            dismiss: () => Navigator.of(sheetContext).pop(),
-          ),
+          // There is nothing to download: the file is already on the device.
+          if (!_isOnDevice)
+            ...downloadActions(
+              context: context,
+              song: song,
+              dismiss: () => Navigator.of(sheetContext).pop(),
+            ),
         ],
         cancelButton: CupertinoActionSheetAction(
           isDefaultAction: true,

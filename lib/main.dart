@@ -7,6 +7,8 @@ import 'services/app_settings.dart';
 import 'services/download_manager.dart';
 import 'services/download_store.dart';
 import 'services/listen_stats.dart';
+import 'services/local_importer.dart';
+import 'services/local_library.dart';
 import 'services/regions.dart';
 import 'services/yt_music_api.dart';
 import 'services/library_store.dart';
@@ -134,6 +136,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final ListenStats _stats;
   late final DownloadStore _downloads;
   late final DownloadManager _downloadManager;
+  late final LocalLibrary _local;
   late Brightness _platformBrightness;
 
   @override
@@ -143,6 +146,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _library = LibraryStore()..load();
     _api = YtMusicApi(country: _settings.region, language: _settings.language);
     _downloads = DownloadStore();
+    _local = LocalLibrary();
     _downloadManager = DownloadManager(
       store: _downloads,
       resolveUrl: (song, {force = false}) => _api.streamUrl(song, force: force),
@@ -152,8 +156,16 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       speed: _settings.playbackSpeed,
       crossfade: _settings.crossfade,
       // Asked per track, so a finished download is used from the next load on.
-      localPath: _downloadManager.readyPath,
+      // Imported files come from device storage and are played in place.
+      localPath: (song) =>
+          _downloadManager.readyPath(song) ?? _local.pathOf(song),
     )..bind();
+    // A file picked in an earlier run can be moved or deleted before the next
+    // one, so the saved rows are pruned against the disk once they are decoded.
+    _local.load().then((_) {
+      if (!mounted) return;
+      LocalImporter.prune(_local);
+    });
     _stats = ListenStats();
     _library.addListener(_syncTaste);
     _syncTaste();
@@ -212,6 +224,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _player.dispose();
     _downloadManager.dispose();
     _downloads.dispose();
+    _local.dispose();
     _stats.dispose();
     super.dispose();
   }
@@ -238,6 +251,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<LibraryStore>.value(value: _library),
         ChangeNotifierProvider<ListenStats>.value(value: _stats),
         ChangeNotifierProvider<DownloadStore>.value(value: _downloads),
+        ChangeNotifierProvider<LocalLibrary>.value(value: _local),
         Provider<DownloadManager>.value(value: _downloadManager),
         Provider<YtMusicApi>.value(value: _api),
         ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
