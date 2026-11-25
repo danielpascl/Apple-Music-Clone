@@ -11,12 +11,20 @@ import '../models/song.dart';
 /// `String.hashCode` is not stable across runs (and not across platforms), so it
 /// cannot be used for anything that has to survive a restart.
 int fnv1a(String value) {
-  var hash = 0xcbf29ce484222325;
+  // Written with BigInt because the 64-bit constants cannot be expressed as
+  // integer literals when targeting JavaScript.
+  final prime = BigInt.parse('100000001b3', radix: 16);
+  final mask = BigInt.parse('ffffffffffffffff', radix: 16);
+  final signBit = BigInt.parse('8000000000000000', radix: 16);
+  final modulus = BigInt.parse('10000000000000000', radix: 16);
+
+  var hash = BigInt.parse('cbf29ce484222325', radix: 16);
   for (final unit in utf8.encode(value)) {
-    hash ^= unit;
-    hash = (hash * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+    hash = ((hash ^ BigInt.from(unit)) * prime) & mask;
   }
-  return hash;
+  // BigInt.toInt clamps instead of wrapping, so fold two's-complement by hand.
+  final signed = hash >= signBit ? hash - modulus : hash;
+  return signed.toInt();
 }
 
 /// One audio file the user brought in from device storage.
