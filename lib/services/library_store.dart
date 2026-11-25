@@ -203,6 +203,47 @@ class LibraryStore extends ChangeNotifier {
     await _writeAlbums();
   }
 
+  /// Moves the song at [oldIndex] to [newIndex] inside [albumId].
+  ///
+  /// Uses the same convention as [ReorderableList]: [newIndex] is the slot the
+  /// song should occupy *before* the dragged item is removed, so moving down
+  /// needs a one-step correction. Returns false when nothing changed.
+  Future<bool> reorderAlbumSong(
+    String albumId,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    final index = _albums.indexWhere((a) => a.id == albumId);
+    if (index < 0) return false;
+    final album = _albums[index];
+    final songs = [...album.songs];
+    if (oldIndex < 0 || oldIndex >= songs.length) return false;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    if (target < 0) target = 0;
+    if (target >= songs.length) target = songs.length - 1;
+    if (target == oldIndex) return false;
+    songs.insert(target, songs.removeAt(oldIndex));
+    _albums[index] = album.copyWith(songs: songs, songCount: songs.length);
+    notifyListeners();
+    await _writeAlbums();
+    return true;
+  }
+
+  /// Moves a whole album inside the "My Albums" shelf.
+  Future<bool> reorderAlbum(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _albums.length) return false;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    if (target < 0) target = 0;
+    if (target >= _albums.length) target = _albums.length - 1;
+    if (target == oldIndex) return false;
+    _albums.insert(target, _albums.removeAt(oldIndex));
+    notifyListeners();
+    await _writeAlbums();
+    return true;
+  }
+
   Future<void> deleteAlbum(String albumId) async {
     _albums.removeWhere((a) => a.id == albumId);
     notifyListeners();

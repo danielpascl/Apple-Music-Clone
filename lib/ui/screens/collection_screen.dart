@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/collection.dart';
 import '../../models/song.dart';
+import '../../services/collection_sort.dart';
 import '../../services/yt_music_api.dart';
 import '../../services/library_store.dart';
 import '../../services/player_controller.dart';
@@ -16,6 +17,7 @@ import '../widgets/artwork.dart';
 import '../widgets/download_button.dart';
 import '../widgets/station_cover.dart';
 import '../widgets/track_row.dart';
+import '../widgets/track_sort_sheet.dart';
 import 'now_playing.dart';
 
 final _random = Random();
@@ -34,6 +36,19 @@ class _CollectionScreenState extends State<CollectionScreen> {
   bool _loading = true;
   String? _error;
   Color? _accent;
+
+  /// View state only: sorting and filtering never rewrite the saved list.
+  TrackView _view = const TrackView();
+
+  /// True while the user is dragging songs into their own order.
+  bool _editing = false;
+
+  /// The visible list, after filtering and sorting.
+  List<Song> _visibleSongs() {
+    final songs = _detail?.songs ?? const <Song>[];
+    if (_editing) return songs;
+    return viewOf(songs, sort: _view.sort, query: _view.query);
+  }
 
   @override
   void initState() {
@@ -100,6 +115,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   bool get _isImport => widget.collection.id.startsWith('import:');
 
+  /// Only a hand-made album can be rearranged: imports are refreshed by
+  /// re-importing and network collections come back in the source's order.
+  bool get _canReorder =>
+      widget.collection.id.startsWith('user:') &&
+      (_detail?.songs.length ?? 0) > 1;
+
+  bool get _canSort => (_detail?.songs.length ?? 0) > 1;
+
   /// Genre tiles open a popularity chart, so the label reads as a song list
   /// rather than a "chart" the user never picked.
   String get _sectionLabel => _isGenre ? 'Popular songs' : _kindLabel;
@@ -114,13 +137,13 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 
   void _playAll() {
-    final songs = _detail?.songs ?? const <Song>[];
+    final songs = _visibleSongs();
     if (songs.isEmpty) return;
     _play(songs.first, songs);
   }
 
   void _shuffleAll() {
-    final songs = _detail?.songs ?? const <Song>[];
+    final songs = _visibleSongs();
     if (songs.isEmpty) return;
     // One call so shuffle is applied *before* the queue is loaded; toggling
     // afterwards raced a second load and could restart or skip the song.
@@ -131,6 +154,50 @@ class _CollectionScreenState extends State<CollectionScreen> {
       shuffle: true,
     );
     openNowPlaying(context);
+  }
+
+  Future<void> _openSortSheet() async {
+    final detail = _detail;
+    if (detail == null) return;
+    final picked = await showTrackSortSheet(
+      context,
+      songs: detail.songs,
+      view: _view,
+      allowCustom: _canReorder,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _view = picked);
+  }
+
+  void _toggleEditing() {
+    setState(() {
+      _editing = !_editing;
+      // A hand-sorted list would hide the real order, so editing starts from
+      // the saved one and the sort comes back when editing ends.
+      if (_editing) _view = const TrackView();
+    });
+  }
+
+  Future<void> _reorder(int oldIndex, int newIndex) async {
+    final detail = _detail;
+    if (detail == null) return;
+    // Move on screen first so the row follows the finger, then persist.
+    final songs = [...detail.songs];
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    if (target < 0) target = 0;
+    if (target >= songs.length) target = songs.length - 1;
+    if (target == oldIndex) return;
+    setState(() {
+      songs.insert(target, songs.removeAt(oldIndex));
+      _detail = detail.copyWith(songs: songs, songCount: songs.length);
+    });
+    final saved = await context.read<LibraryStore>().reorderAlbumSong(
+      detail.id,
+      oldIndex,
+      newIndex,
+    );
+    if (!saved && mounted) _load();
   }
 
   /// Apple Music's "+" means "keep this in my library". Aria has no cloud
@@ -171,6 +238,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
+    final songs = _visibleSongs();
+    final filtering = _view.query.trim().isNotEmpty && !_editing;
 
     return CupertinoPageScaffold(
       backgroundColor: AppleColors.backgroundOf(context),
@@ -181,6 +250,48 @@ class _CollectionScreenState extends State<CollectionScreen> {
             border: null,
             previousPageTitle: null,
             largeTitle: Text(detail?.title ?? widget.collection.title),
+            trailing: _editing
+                ? CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(44, 32),
+                    onPressed: _toggleEditing,
+                    child: Text(
+                      'Done',
+                      style: AppleText.callout(context).copyWith(
+                        color: AppleColors.brandOf(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_canSort)
+                        CupertinoButton(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(32, 32),
+                          onPressed: _openSortSheet,
+                          child: Icon(
+                            CupertinoIcons.arrow_up_arrow_down,
+                            size: 20,
+                            color: AppleColors.brandOf(context),
+                          ),
+                        ),
+                      if (_canReorder)
+                        CupertinoButton(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(38, 32),
+                          onPressed: _toggleEditing,
+                          child: Text(
+                            'Edit',
+                            style: AppleText.callout(context).copyWith(
+                              color: AppleColors.brandOf(context),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
           ),
           if (_loading && detail == null)
             const SliverFillRemaining(
@@ -210,13 +321,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 child: Row(
                   children: [
                     Text(
-                      _sectionLabel.toUpperCase(),
+                      (_editing ? 'Drag to reorder' : _sectionLabel)
+                          .toUpperCase(),
                       style: AppleText.caption2(context).copyWith(
                         letterSpacing: 0.6,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (detail.year.isNotEmpty) ...[
+                    if (!_editing && detail.year.isNotEmpty) ...[
                       const SizedBox(width: 6),
                       Text(
                         '· ${detail.year}',
@@ -226,7 +338,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     const Spacer(),
                     if (detail.songs.isNotEmpty)
                       Text(
-                        '${detail.songs.length} songs',
+                        filtering
+                            ? '${songs.length} of ${detail.songs.length}'
+                            : '${detail.songs.length} songs',
                         style: AppleText.caption2(context),
                       ),
                   ],
@@ -245,11 +359,56 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       : 'Tap ⋯ on any song and choose Add to Album…',
                 ),
               )
+            else if (songs.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: StateMessage(
+                  icon: CupertinoIcons.search,
+                  title: 'Nothing matches “${_view.query.trim()}”',
+                  message: 'Try a different title, artist or album.',
+                  onRetry: () => setState(() => _view = const TrackView()),
+                  retryLabel: 'Clear Filter',
+                ),
+              )
+            else if (_editing)
+              SliverReorderableList(
+                itemCount: songs.length,
+                onReorder: _reorder,
+                proxyDecorator: (child, index, animation) {
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: AppleColors.groupedElevatedOf(context),
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(
+                            0xFF000000,
+                          ).withValues(alpha: 0.18),
+                          blurRadius: 16,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: child,
+                  );
+                },
+                itemBuilder: (context, i) {
+                  final song = songs[i];
+                  return _ReorderableTrack(
+                    // Song ids are unique inside an album, so this doubles as a
+                    // stable key for the drag animation.
+                    key: ValueKey(song.id),
+                    song: song,
+                    index: i + 1,
+                    onTap: () => _play(song, songs),
+                  );
+                },
+              )
             else
               SliverList.builder(
-                itemCount: detail.songs.length,
+                itemCount: songs.length,
                 itemBuilder: (context, i) {
-                  final song = detail.songs[i];
+                  final song = songs[i];
                   return TrackRow(
                     song: song,
                     index: i + 1,
@@ -258,8 +417,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       song,
                     ),
                     trailing: DownloadBadge(song: song),
-                    onTap: () => _play(song, detail.songs),
-                    onMore: () => _songActions(song, detail.songs),
+                    onTap: () => _play(song, songs),
+                    onMore: () => _songActions(song, songs),
                   );
                 },
               ),
@@ -338,6 +497,44 @@ class _CollectionScreenState extends State<CollectionScreen> {
           isDefaultAction: true,
           onPressed: () => Navigator.of(sheetContext).pop(),
           child: const Text('Cancel'),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReorderableTrack extends StatelessWidget {
+  const _ReorderableTrack({
+    super.key,
+    required this.song,
+    required this.index,
+    required this.onTap,
+  });
+
+  final Song song;
+  final int index;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppleColors.backgroundOf(context),
+      child: TrackRow(
+        song: song,
+        index: index,
+        showArt: false,
+        isCurrent: context.watch<PlayerController>().isCurrent(song),
+        onTap: onTap,
+        trailing: ReorderableDelayedDragStartListener(
+          index: index - 1,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Icon(
+              CupertinoIcons.line_horizontal_3,
+              size: 20,
+              color: AppleColors.tertiaryLabelOf(context),
+            ),
+          ),
         ),
       ),
     );

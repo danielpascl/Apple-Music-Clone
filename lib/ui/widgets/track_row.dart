@@ -15,6 +15,7 @@ class TrackRow extends StatelessWidget {
     this.showArt = true,
     this.trailing,
     this.index,
+    this.leading,
   });
 
   final Song song;
@@ -23,6 +24,9 @@ class TrackRow extends StatelessWidget {
   final bool isCurrent;
   final bool showArt;
   final Widget? trailing;
+
+  /// Shown before the artwork/number slot, e.g. a remove button in edit mode.
+  final Widget? leading;
 
   /// When set, shown instead of artwork (used for track numbers).
   final int? index;
@@ -45,6 +49,7 @@ class TrackRow extends StatelessWidget {
         ),
         child: Row(
           children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 12)],
             if (showArt)
               AlbumArt(imageUrl: song.imageUrl, size: 48, radius: 6)
             else if (index != null)
