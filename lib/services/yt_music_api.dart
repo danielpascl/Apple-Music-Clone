@@ -252,6 +252,13 @@ class YtMusicApi {
   /// memory only and are dropped well before the signed expiry.
   final _streams = <String, ({String url, DateTime expiresAt})>{};
 
+  /// Video renditions and caption lists, resolved from the same player
+  /// response as [_streams] but cached separately because most playback never
+  /// asks for them.
+  final _videos = <String, ({String url, DateTime expiresAt})>{};
+  final _captions = <String, List<({String lang, String label, String url})>>{};
+  final _hasVideo = <String, bool>{};
+
   /// Lyrics never change, so they outlive the browse cache. Entries are evicted
   /// on age and the map is capped so a long session cannot grow without bound.
   final _lyricsCache = <String, ({DateTime at, Lyrics? lyrics})>{};
@@ -1648,6 +1655,176 @@ class YtMusicApi {
       expiresAt: DateTime.now().add(const Duration(hours: 5)),
     );
     return url;
+  }
+
+  /// The progressive (audio+video in one file) stream for [song].
+  ///
+  /// Only the un-DASHed `formats` list carries muxed streams, and those cap at
+  /// 720p — the 1080p and 4K renditions exist only as video-only
+  /// `adaptiveFormats`, which would need a second player to render alongside
+  /// the audio. 720p is therefore the honest ceiling for the in-app video view;
+  /// [_pickVideoUrl] still prefers the highest rendition present, so a future
+  /// muxed 1080p stream is used automatically.
+  ///
+  /// Returns null for a track with no video — most album tracks are
+  /// audio-only ("art tracks"), and the caller shows artwork instead.
+  Future<String?> videoUrl(Song song, {bool force = false}) async {
+    if (!force) {
+      final cached = _videos[song.id];
+      if (cached != null && cached.expiresAt.isAfter(DateTime.now())) {
+        return cached.url;
+      }
+    }
+    _videos.remove(song.id);
+
+    final body = await _playerRequest(song.id, await _visitor());
+    var url = body == null ? null : _pickVideoUrl(body);
+    if (url == null) {
+      final fallback = await _playerRequest(song.id, null);
+      url = fallback == null ? null : _pickVideoUrl(fallback);
+    }
+    if (url == null) return null;
+    _videos[song.id] = (
+      url: url,
+      expiresAt: DateTime.now().add(const Duration(hours: 5)),
+    );
+    return url;
+  }
+
+  /// True when the track actually has a picture worth showing.
+  ///
+  /// Art tracks carry a video stream too (the still cover art), so a stream
+  /// alone proves nothing. YouTube labels those `MUSIC_VIDEO_TYPE_ATV` in
+  /// `videoDetails`, which is the reliable signal.
+  Future<bool> hasVideo(Song song) async {
+    final cached = _hasVideo[song.id];
+    if (cached != null) return cached;
+    final body = await _playerRequest(song.id, await _visitor());
+    if (body == null) return false;
+    return _hasVideo[song.id] =
+        _pickVideoUrl(body) != null && !_isArtTrack(body);
+  }
+
+  static bool _isArtTrack(Map body) {
+    for (final node in _walk(body)) {
+      final details = node['videoDetails'];
+      if (details is! Map) continue;
+      final type = details['musicVideoType'];
+      if (type is String) return type == 'MUSIC_VIDEO_TYPE_ATV';
+    }
+    return false;
+  }
+
+  /// WebVTT captions, or null when the video has none.
+  ///
+  /// The timed-text list in the player response is preferred because it carries
+  /// the readable language names. `captionTracks` is the fallback: it is the
+  /// same data, just with bare language codes.
+  Future<String?> captionVtt(Song song, {String? language}) async {
+    final tracks = await _captionTracks(song);
+    if (tracks.isEmpty) return null;
+    String? url;
+    if (language != null && language.isNotEmpty) {
+      for (final track in tracks) {
+        if (track.lang.toLowerCase() == language.toLowerCase()) {
+          url = track.url;
+          break;
+        }
+      }
+    }
+    url ??= tracks.first.url;
+    if (url.isEmpty) return null;
+    try {
+      final res = await _client
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      // A caption endpoint can answer XML even when asked for VTT; the parser
+      // detects the format from the content, so this stays honest either way.
+      return utf8.decode(res.bodyBytes, allowMalformed: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Every caption track the video offers, best first.
+  Future<List<({String lang, String label, String url})>> captionLanguages(
+    Song song,
+  ) async {
+    final tracks = await _captionTracks(song);
+    return [
+      for (final track in tracks)
+        (lang: track.lang, label: track.label, url: track.url),
+    ];
+  }
+
+  Future<List<({String lang, String label, String url})>> _captionTracks(
+    Song song,
+  ) async {
+    final cached = _captions[song.id];
+    if (cached != null) return cached;
+    final body = await _playerRequest(song.id, await _visitor());
+    if (body == null) return const [];
+    return _captions[song.id] = _parseCaptions(body);
+  }
+
+  static List<({String lang, String label, String url})> _parseCaptions(
+    Map body,
+  ) {
+    final out = <({String lang, String label, String url})>[];
+    final seen = <String>{};
+
+    for (final node in _walk(body)) {
+      final list = node['captionTracks'];
+      if (list is! List) continue;
+      for (final entry in list.whereType<Map>()) {
+        final base = entry['baseUrl'];
+        if (base is! String || base.isEmpty) continue;
+        final lang = '${entry['languageCode'] ?? ''}'.trim();
+        final label = '${entry['name']?['simpleText'] ?? entry['name'] ?? ''}'
+            .trim();
+        final key = '$lang|$base';
+        if (!seen.add(key)) continue;
+        out.add((
+          lang: lang.isEmpty ? 'und' : lang,
+          label: label.isEmpty ? (lang.isEmpty ? 'Subtitles' : lang) : label,
+          url: base,
+        ));
+      }
+    }
+    // `track.vtt` is a no-op unless the endpoint honours it, but it costs
+    // nothing and saves a parse when it does.
+    return [
+      for (final track in out)
+        (lang: track.lang, label: track.label, url: '${track.url}&fmt=vtt'),
+    ];
+  }
+
+  /// The highest-quality **muxed** rendition, i.e. one that carries both audio
+  /// and video in a single file.
+  static String? _pickVideoUrl(Map body) {
+    final data = body['streamingData'];
+    if (data is! Map) return null;
+    final formats = data['formats'];
+    if (formats is! List) return null;
+
+    final playable = formats.whereType<Map>().where((f) {
+      final mime = f['mimeType'] as String? ?? '';
+      return mime.startsWith('video/') && f['url'] is String;
+    }).toList();
+    if (playable.isEmpty) return null;
+
+    int score(Map f) {
+      final height = (f['height'] as num?)?.toInt() ?? 0;
+      final bitrate = (f['bitrate'] as num?)?.toInt() ?? 0;
+      // MP4/H.264 plays everywhere without platform codec risk; VP9/WebM does
+      // not, so a 720p MP4 beats a 720p VP9.
+      final mp4 = (f['mimeType'] as String? ?? '').contains('mp4') ? 1 : 0;
+      return mp4 * 10000000 + height * 1000 + (bitrate ~/ 1000);
+    }
+
+    playable.sort((a, b) => score(b).compareTo(score(a)));
+    return playable.first['url'] as String?;
   }
 
   /// Warms the URL cache for the tracks most likely to play next.
