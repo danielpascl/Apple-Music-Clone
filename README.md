@@ -92,7 +92,8 @@ design/       Figma exports the UI was built from
 ```
 
 State is plain `ChangeNotifier` + `provider`; audio is `just_audio` with
-`just_audio_background` for the notification. Network layers cache aggressively
+`audio_service` driving the notification, media session and Android Auto browse
+tree from Dart. Network layers cache aggressively
 (10 min for charts, 5 min for resolved rows and genre browse, 6 h for lyrics) so
 scrolling stays cheap.
 

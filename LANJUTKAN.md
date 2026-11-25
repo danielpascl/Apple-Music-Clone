@@ -13,9 +13,9 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `544b891` — "Add a device-driven equalizer with presets and a fader sheet" |
+| Commit terakhir | lihat `git log -1` — Batch 6 sudah masuk |
 | Analyze | bersih |
-| Test suite | **393/393 lulus** |
+| Test suite | **418/418 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
 | SDK + emulator | lengkap di `E:`, AVD portabel, `flutter emulators` jalan |
 | Pilar 1 — Synced lyrics + romanisasi + terjemahan + share card | ✅ selesai |
@@ -26,7 +26,7 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Batch 3 — Library & discovery (3A reorder/sort, 3B impor lokal, 3C moods/genre/podcast, 3D scrobbling) | ✅ selesai |
 | Batch 4 — Video playback + subtitle | ✅ selesai |
 | Batch 5 — Equalizer (band mengikuti device, preset, sheet fader) | ✅ selesai |
-| Batch 6 — Native: widget → Android Auto → Cast | ⬜ risiko tertinggi |
+| Batch 6 — Native: widget home screen + Android Auto (Cast ditunda) | ✅ selesai |
 
 Detail teknis tiap pilar ada di `E:\code\dev\aria\HANDOFF.md`.
 
@@ -142,7 +142,7 @@ $flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
 Yang harus keluar:
 
 - Versi **3.35.7** (Dart 3.9.2)
-- **`All tests passed!`** dengan angka **393**
+- **`All tests passed!`** dengan angka **418**
 
 Kalau `--version` error `Unable to determine engine version` → bagian 3 belum
 dijalankan.
@@ -160,11 +160,16 @@ Pemanasan Gradle sudah diselesaikan di mesin ini dan diverifikasi **offline**:
 | Ukuran `gradle-home` | **5.827 MB** (53.794 file) |
 | Build APK pertama (butuh internet) | ~38 menit |
 | Build ulang `--offline` | **95 detik, BUILD SUCCESSFUL** |
-| APK hasil | `build\app\outputs\flutter-apk\app-debug.apk` — 149,7 MB |
+| APK hasil | `build\app\outputs\flutter-apk\app-debug.apk` — 172,0 MB (debug) |
 
 Catatan: angka "~2.5 GB" di versi panduan sebelumnya **salah**. Engine artifact
 Flutter, NDK 27, dan toolchain AGP membuat cache final jauh lebih besar. Jangan
 panik kalau ukurannya 5+ GB.
+
+APK debug naik dari 149,7 MB ke **172,0 MB** di Batch 6. Penyebabnya bukan
+fitur baru: `libVkLayer_khronos_validation.so` (14,1 MB, hanya ada di build
+debug), `kernel_blob.bin`, dan media3 yang di-dex jadi beberapa file. Build
+release tidak terpengaruh.
 
 Verifikasi cepat bahwa cache memang utuh (tanpa internet):
 
@@ -292,8 +297,9 @@ Konteks: app Flutter "Aria" — klien YouTube Music bergaya Apple Music (Cuperti
 Upgrade mengikuti metodologi Amati-Tiru-Modifikasi, referensi SimpMusic (Kotlin/Compose).
 Pilar 1-5 (Batch 1: downloads & offline, Batch 2: lyrics extras & share card,
 Batch 3: library & discovery + scrobbling, Batch 4: video playback + subtitles,
-Batch 5: equalizer) selesai, test suite hijau 393/393, analyze bersih.
-Batch berikutnya: Batch 6 — widget home screen → Android Auto → Cast.
+Batch 5: equalizer, Batch 6: widget + Android Auto) selesai, test suite hijau 418/418,
+analyze bersih. Cast sengaja ditunda (butuh Google Cast app ID).
+Batch berikutnya: lihat tabel "Roadmap batch" di HANDOFF.md.
 
 Project ada di SSD portable. Sebelum mulai, konfirmasi:
   $env:PUB_CACHE, $env:GRADLE_USER_HOME, $env:ANDROID_HOME, $env:JAVA_HOME
@@ -342,6 +348,10 @@ Aturan yang harus diikuti:
 | `aria\lib\ui\widgets\video_stage.dart` | Slot artwork yang bisa jadi video; audio tetap dari player asli |
 | `aria\lib\services\equalizer_service.dart` | `EqualizerService`, preset dari posisi log-frekuensi, persist gain |
 | `aria\lib\ui\widgets\equalizer_sheet.dart` | Sheet EQ: switch, preset, fader vertikal per band device |
+| `aria\lib\services\aria_audio_handler.dart` | `AriaAudioHandler` — mirror media session + browse tree Android Auto |
+| `aria\lib\services\aria_media_library.dart` | `AriaStoreLibrary` (LibraryStore + DownloadStore + YtMusicApi) |
+| `aria\lib\services\widget_bridge.dart` | `AriaWidgetBridge` — push judul/artis/status ke widget native |
+| `aria\android\app\src\main\kotlin\com\aria\player\AriaWidgetProvider.kt` | Provider widget + state persisten + dispatch media key |
 | `aria\lib\main.dart` | Urutan provider + cara store di-attach |
 | `aria\lib\ui\apple_theme.dart` | Semua token warna & tipografi |
 | `aria\lib\services\player_controller.dart` | Ownership crossfade/speed/sleep |
@@ -371,3 +381,7 @@ Aturan yang harus diikuti:
     `%APPDATA%\.flutter_settings` dan **mengalahkan** `ANDROID_HOME`. Setiap
     PC baru harus menjalankan blok di bagian 2b, kalau tidak `flutter doctor`
     membaca SDK dari `C:` dan emulator tidak terdeteksi.
+12. `flutter build web` keluar dengan kode 1 karena warning "Wasm dry run
+    succeeded", padahal build-nya sukses. Lihat baris `√ Built build\web`.
+13. Widget dan Android Auto **tidak bisa** diverifikasi lewat web preview atau
+    emulator tanpa Google Play — butuh device fisik.

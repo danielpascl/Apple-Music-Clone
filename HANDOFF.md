@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **393/393 passing**.
+Last verified: analyze clean, `flutter test` **418/418 passing**, debug APK builds.
 
 ## Portable SSD setup
 
@@ -60,7 +60,7 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 3 | Listening stats / "Aria Wrapped" | ✅ done |
 | 4 | Offline caching / downloads | ✅ done (Batch 1) |
 | 5 | Equalizer | ✅ done (Batch 5) |
-| 6 | Home-screen widgets + Android Auto | ⬜ Batch 6, highest risk |
+| 6 | Native — home-screen widget + Android Auto | ✅ done (Batch 6, Cast deferred) |
 
 Video playback + subtitles (Batch 4) is an extra pillar that came out of the
 discovery half of Batch 3; see its own section below.
@@ -68,7 +68,7 @@ discovery half of Batch 3; see its own section below.
 ## Roadmap batch
 
 Parity work is tracked in batches; each one lands as its own commit with tests.
-Batches 1–5 are complete, so the remaining work is Batch 6 onwards.
+Batches 1–6 are complete. Remaining work is polish plus the deferred Cast pillar.
 
 | Batch | Scope | Status |
 |---|---|---|
@@ -77,7 +77,7 @@ Batches 1–5 are complete, so the remaining work is Batch 6 onwards.
 | 3 | Library & discovery — 3A reorder/sort-filter, 3B device imports, 3C moods/genres/podcasts, 3D scrobbling | ✅ done |
 | 4 | Video — muxed video playback + subtitles | ✅ done |
 | 5 | Equalizer — device-driven bands, presets, fader sheet | ✅ done |
-| 6 | Native — home-screen widget → Android Auto → Cast | ⬜ |
+| 6 | Native — home-screen widget → Android Auto → Cast | ✅ done (Cast deferred) |
 
 Batch 3 was re-scoped partway through: it was originally going to be
 "SponsorBlock, Return YouTube Dislike, comments", but the app ships **without
@@ -339,10 +339,88 @@ device exposes (5 is typical, not 10), and the range is usually ±15 dB.
 - Preset recognition uses a 0.6 dB tolerance so a curve round-tripped through text
   persistence is still recognised as its preset.
 
-## Pillar 6 — Widgets + Android Auto
+## Pillar 6 — Widgets + Android Auto (Batch 6)
 
-`AppWidgetProvider` for the home-screen widget and a `MediaBrowserService`
-(`MediaSessionCompat`/`Media3`) for Android Auto. All Kotlin/Swift — no Dart-only path.
+The earlier plan here — a hand-written Kotlin `MediaBrowserService` on
+`MediaSessionCompat`/`Media3` — was **wrong and has been discarded**. Reconnaissance
+showed almost none of it is needed:
+
+- `audio_service`'s `AudioServicePlugin.java` already owns the single
+  `MediaSessionCompat`/`MediaBrowserService`. A second browser service would fight it
+  for the session token.
+- Android Auto's browse tree is **entirely Dart-side**: `onLoadChildren` in
+  `AudioServicePlugin.java` forwards to the handler's `getChildren`, so the tree is
+  whatever Dart returns. No Kotlin is involved in populating it.
+- `just_audio_background` was the real blocker. It holds its handler in a **file-private**
+  `late SwitchAudioHandler _audioHandler`, exposes no accessor, and never overrides
+  `getChildren` — so Auto saw an empty tree by construction. That is why this batch
+  replaced it.
+
+### Session: `AriaAudioHandler`
+
+- `lib/services/aria_audio_handler.dart` — `AriaAudioHandler extends BaseAudioHandler
+  with SeekHandler`. It is a **one-way mirror**: `PlayerController` remains the sole
+  owner of the `AudioPlayer` and the only thing that mutates state; the handler listens
+  and republishes `mediaItem`, `queue`, `queueTitle` and `playbackState`. Transport
+  callbacks (`play`/`pause`/`skipToNext`/`skipToPrevious`/`seek`/`skipToQueueItem`/
+  `setRepeatMode`/`setShuffleMode`/`playFromMediaId`/`playFromSearch`) are routed back
+  into controller methods — never into the player directly.
+- `PlayerController` has **no `play()`/`pause()`**, only `toggle()`, so the handler
+  guards with `if (!controller.isPlaying)`. `setRepeat(RepeatMode)` was added for the
+  same reason; `cycleRepeat()` now delegates to it.
+- `lib/services/aria_media_library.dart` — `AriaStoreLibrary implements AriaMediaLibrary`
+  over `LibraryStore`/`DownloadStore`/`YtMusicApi`. The interface exists so the handler
+  is testable without any of the three.
+- `lib/services/yt_audio_source.dart` — `mediaItemFor(Song)` now builds
+  `audio_service`'s `MediaItem` and carries `albumId`/`artistId` as `extras`
+  (extras values must be `int`/`String`/`bool`/`double`).
+- `lib/main.dart` — `AudioService.init<AriaAudioHandler>` (the generic returns the
+  concrete type), `preloadArtwork: true`, handler attached immediately after `..bind()`,
+  dispose order `_widget.detach(); ariaHandler?.detach(); _player.dispose();`.
+
+Browse tree: `aria:root` with `aria:recents`, `aria:favourites`, `aria:downloads`,
+`aria:albums`, `aria:playlists`, plus `aria:album:<id>` / `aria:playlist:<id>`
+children. `LibraryStore.imports` is the honest source for the Playlists node.
+
+### Widget: `AriaWidgetBridge` + `AriaWidgetProvider`
+
+- `lib/services/widget_bridge.dart` — pushes `title`/`artist`/`playing` over
+  `MethodChannel('com.aria.player/widget')`, de-duplicated by signature so a rebuild
+  does not cross the channel. On `MissingPluginException` it flips `isSupported` to
+  false and detaches — that is how web/iOS stay untouched.
+- `android/.../AriaWidgetProvider.kt` — `RemoteViews` builder plus `AriaWidgetState`,
+  which persists title/artist/playing to SharedPreferences (`aria_widget`) so the
+  widget still draws correctly after process death. `refresh(context)` is a no-op when
+  no widget is placed.
+- Widget buttons dispatch `AudioManager.dispatchMediaKeyEvent` — the only route an app
+  has to its own media session without `MEDIA_CONTENT_CONTROL`.
+- Resources: `xml/automotive_app_desc.xml`, `xml/aria_widget_info.xml`,
+  `layout/aria_widget.xml`, `drawable/aria_widget_background.xml` (`#F21C1C1E`, 20 dp
+  radius), four `aria_widget_{play,pause,next,previous}.xml` vectors, `values/strings.xml`.
+- Manifest: `RECEIVE_BOOT_COMPLETED`, the `com.google.android.gms.car.application`
+  meta-data → `@xml/automotive_app_desc`, and the receiver with
+  `APPWIDGET_UPDATE` + the three widget actions + `BOOT_COMPLETED`.
+- Tests: `test/audio_handler_test.dart` (21), `test/widget_bridge_test.dart` (4).
+
+### Batch 6 gotchas
+
+- `BaseAudioHandler`'s subjects are **non-nullable** once seeded — write
+  `playbackState.value.processingState`, not `?.`/`!`.
+- `MediaItem.playable` is **`bool?`** (defaults true). `items.every((i) => i.playable)`
+  does not compile; use `i.playable == true`.
+- A real `AudioPlayer` constructed inside a plain `test()` throws
+  `_binaryMessenger != null` via `audio_session`. Call
+  `TestWidgetsFlutterBinding.ensureInitialized()` at the top of `main()`.
+- `PlaybackState.androidCompactActionIndices` asserts **≤ 3** entries, and
+  `AudioServiceConfig` asserts `androidNotificationOngoing` requires
+  `androidStopForegroundOnPause == true` plus both FF/rewind intervals > 0.
+- Audio focus is **not** handled by `AudioService.java` — it lives in
+  `just_audio`/`audio_session`. Do not add focus code to the handler.
+- The debug APK grew 149.7 → 172.0 MB. That is `libVkLayer_khronos_validation.so`
+  (14.1 MB, debug-only), `kernel_blob.bin`, and media3's multi-dex — not real bloat.
+
+**Not yet proven on a device:** Auto discovery from `automotive_app_desc.xml` alone;
+widget render/refresh; equalizer behaviour through the new session.
 
 ## Test-writing gotchas hit during this work
 
