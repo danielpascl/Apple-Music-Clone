@@ -27,6 +27,8 @@ class AppSettings extends ChangeNotifier {
   static const _lastfmSessionPref = 'aria.scrobbleLastfmSession';
   static const _videoEnabledKey = 'aria.video';
   static const _subtitlesKey = 'aria.subtitles';
+  static const _equalizerKey = 'aria.equalizer';
+  static const _equalizerGainsKey = 'aria.equalizerGains';
 
   SharedPreferences? _prefs;
   ThemeMode _themeMode = ThemeMode.system;
@@ -49,6 +51,8 @@ class AppSettings extends ChangeNotifier {
   String _lastfmSession = '';
   bool _videoEnabled = false;
   bool _subtitlesEnabled = true;
+  bool _equalizerEnabled = false;
+  List<double> _equalizerGains = const <double>[];
 
   ThemeMode get themeMode => _themeMode;
 
@@ -125,6 +129,15 @@ class AppSettings extends ChangeNotifier {
   /// Whether captions are fetched and drawn over the video.
   bool get subtitlesEnabled => _subtitlesEnabled;
 
+  /// Whether the equalizer is switched on. Off by default: a flat response is
+  /// what the mastering engineer signed off on.
+  bool get equalizerEnabled => _equalizerEnabled;
+
+  /// Saved gain per band in decibels, in the order the device reports its
+  /// bands. Shorter than the device's band count on a first run or after a
+  /// device change; the missing bands start flat.
+  List<double> get equalizerGains => List<double>.unmodifiable(_equalizerGains);
+
   /// Short summary for the Settings row.
   String get scrobblerLabel {
     final parts = <String>[
@@ -176,8 +189,28 @@ class AppSettings extends ChangeNotifier {
         (_prefs?.getBool(_lastfmKey) ?? false) && _lastfmSession.isNotEmpty;
     _videoEnabled = _prefs?.getBool(_videoEnabledKey) ?? false;
     _subtitlesEnabled = _prefs?.getBool(_subtitlesKey) ?? true;
+    _equalizerEnabled = _prefs?.getBool(_equalizerKey) ?? false;
+    _equalizerGains = _decodeGains(_prefs?.getString(_equalizerGainsKey));
     notifyListeners();
   }
+
+  /// The gains are a plain comma-separated list of decibels, which keeps the
+  /// stored value readable and survives a band count that differs per device.
+  static List<double> _decodeGains(String? raw) {
+    if (raw == null || raw.isEmpty) return const <double>[];
+    final gains = <double>[];
+    for (final part in raw.split(',')) {
+      final value = double.tryParse(part.trim());
+      if (value == null || value.isNaN || value.isInfinite) {
+        return const <double>[];
+      }
+      gains.add(value);
+    }
+    return List<double>.unmodifiable(gains);
+  }
+
+  static String _encodeGains(List<double> gains) =>
+      gains.map((g) => g.toStringAsFixed(1)).join(',');
 
   /// Keeps the stored market in step with the device while automatic is on.
   void syncDeviceRegion(String deviceRegion) {
@@ -364,6 +397,35 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs?.setBool(_subtitlesKey, value);
+  }
+
+  /// Turns the equalizer on or off. The gains are kept while it is off, so
+  /// switching back restores the curve the listener dialled in.
+  Future<void> setEqualizerEnabled(bool value) async {
+    if (_equalizerEnabled == value) return;
+    _equalizerEnabled = value;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setBool(_equalizerKey, value);
+  }
+
+  /// Stores the whole curve. Only the band values are kept; the device's band
+  /// count is re-read on every launch.
+  Future<void> setEqualizerGains(List<double> gains) async {
+    if (_equalizerGains.length == gains.length) {
+      var same = true;
+      for (var i = 0; i < gains.length; i++) {
+        if ((_equalizerGains[i] - gains[i]).abs() > 0.001) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    _equalizerGains = List<double>.unmodifiable(gains);
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setString(_equalizerGainsKey, _encodeGains(_equalizerGains));
   }
 
   /// Turns the "now playing" broadcast on or off for every service at once.

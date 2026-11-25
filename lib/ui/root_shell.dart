@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
 import '../services/download_store.dart';
+import '../services/equalizer_service.dart';
 import '../services/library_store.dart';
 import '../services/playback_clock.dart';
 import '../services/player_controller.dart';
@@ -18,6 +19,7 @@ import 'screens/now_playing.dart';
 import 'screens/radio_screen.dart';
 import 'screens/search_screen.dart';
 import 'widgets/aria_tab_bar.dart';
+import 'widgets/equalizer_sheet.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/playback_options.dart';
 import 'widgets/scrobble_options.dart';
@@ -710,6 +712,12 @@ class _SettingsSheet extends StatelessWidget {
                     label: 'Playback',
                     detail: _playbackDetail(settings),
                     onTap: () => showPlaybackOptions(context),
+                  ),
+                  _SettingsRow(
+                    icon: CupertinoIcons.slider_horizontal_3,
+                    label: 'Equalizer',
+                    detail: equalizerDetail(context.watch<EqualizerService?>()),
+                    onTap: () => showEqualizerOptions(context),
                   ),
                   _SettingsRow(
                     icon: CupertinoIcons.arrow_down_circle,

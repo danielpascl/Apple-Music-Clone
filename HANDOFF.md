@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **372/372 passing**.
+Last verified: analyze clean, `flutter test` **393/393 passing**.
 
 ## Portable SSD setup
 
@@ -59,7 +59,7 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 2 | Sleep timer + crossfade + playback speed | ✅ done |
 | 3 | Listening stats / "Aria Wrapped" | ✅ done |
 | 4 | Offline caching / downloads | ✅ done (Batch 1) |
-| 5 | 10-band equalizer | ⬜ Batch 5 |
+| 5 | Equalizer | ✅ done (Batch 5) |
 | 6 | Home-screen widgets + Android Auto | ⬜ Batch 6, highest risk |
 
 Video playback + subtitles (Batch 4) is an extra pillar that came out of the
@@ -68,7 +68,7 @@ discovery half of Batch 3; see its own section below.
 ## Roadmap batch
 
 Parity work is tracked in batches; each one lands as its own commit with tests.
-Batches 1–4 are complete, so the remaining work is Batch 5 onwards.
+Batches 1–5 are complete, so the remaining work is Batch 6 onwards.
 
 | Batch | Scope | Status |
 |---|---|---|
@@ -76,7 +76,7 @@ Batches 1–4 are complete, so the remaining work is Batch 5 onwards.
 | 2 | Lyrics++ — romanization, translation, blur focus, share card | ✅ done |
 | 3 | Library & discovery — 3A reorder/sort-filter, 3B device imports, 3C moods/genres/podcasts, 3D scrobbling | ✅ done |
 | 4 | Video — muxed video playback + subtitles | ✅ done |
-| 5 | Native — 10-band equalizer | ⬜ next |
+| 5 | Equalizer — device-driven bands, presets, fader sheet | ✅ done |
 | 6 | Native — home-screen widget → Android Auto → Cast | ⬜ |
 
 Batch 3 was re-scoped partway through: it was originally going to be
@@ -302,11 +302,42 @@ exactly as they do with the screen off.
 - When `languageCode` is missing from a caption track, the language comes from
   the URL's `lang=` parameter — that is what the download implicitly asks for.
 
-## Pillar 5 — Equalizer
+## Batch 5 — Equalizer
 
-Needs a native Android plugin (`android.media.audiofx.Equalizer` is not exposed by
-`just_audio`). Plan for an Android-only guard and a Cupertino-styled 10-band sheet
-that degrades to "Unavailable on this device" elsewhere.
+**No native plugin is needed.** `just_audio` 0.9.46 already ships `AndroidEqualizer`,
+which drives `android.media.audiofx.Equalizer` for us. The band count is whatever the
+device exposes (5 is typical, not 10), and the range is usually ±15 dB.
+
+- `lib/services/equalizer_service.dart` — `equalizerSupported` (`!kIsWeb &&
+  Platform.isAndroid`), `EqualizerPreset`, `EqualizerBand`, label helpers, and a
+  `ChangeNotifier` service. Preset curves are computed from a **log-frequency
+  position** rather than a fixed table, so a 4-, 5- or 10-band device all get a
+  sensible shape: bass `9*(1-2p)`, treble `9*(2p-1)`, vocal a gaussian bump near
+  `p≈0.55` minus `3*(1-p)`; all clamped to the device's own min/max.
+- `lib/ui/widgets/equalizer_sheet.dart` — Cupertino sheet with an Enable switch, a
+  preset list, and one **vertical** fader per band. ≤5 bands lay out as `Expanded`
+  columns; more than 5 scroll horizontally at 64 dp each.
+- Settings → Equalizer row in `root_shell.dart`, detail text comes from
+  `equalizerDetail(...)`.
+- Persistence: `aria.equalizer` (bool, default off) and `aria.equalizerGains`
+  (comma-separated, one decimal). A corrupt string falls back to a flat curve.
+- Tests: `test/equalizer_test.dart` (21).
+
+### Equalizer-specific gotchas
+
+- **The `AudioPipeline` must be passed at construction.** `AudioPlayer`'s body calls
+  `_audioPipeline._setup(this)`, so an effect cannot be attached to an existing player.
+  `main.dart` therefore builds `AndroidEqualizer()` → `AudioPipeline` → `AudioPlayer`.
+- Effects seed to `setEnabled(false)`; `applyPreset` forces `setEnabled(true)` or
+  tapping "Bass" with the EQ off would look dead.
+- `AndroidEqualizer.parameters` only resolves **after first activation** (a song must
+  play), so the sheet has a distinct "Play a song to load the equalizer for this
+  device." state between unsupported and ready.
+- `setGain` writes to the device immediately for live dragging, but debounces the
+  preference write by 400 ms.
+- `notifyListeners()` is guarded after `dispose()` — platform answers arrive late.
+- Preset recognition uses a 0.6 dB tolerance so a curve round-tripped through text
+  persistence is still recognised as its preset.
 
 ## Pillar 6 — Widgets + Android Auto
 

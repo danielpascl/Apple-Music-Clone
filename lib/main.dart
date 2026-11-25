@@ -1,11 +1,13 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 
 import 'services/app_settings.dart';
 import 'services/download_manager.dart';
 import 'services/download_store.dart';
+import 'services/equalizer_service.dart';
 import 'services/listen_stats.dart';
 import 'services/local_importer.dart';
 import 'services/local_library.dart';
@@ -139,6 +141,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final DownloadManager _downloadManager;
   late final LocalLibrary _local;
   late final ScrobbleService _scrobbler;
+  late final EqualizerService _equalizer;
   late Brightness _platformBrightness;
 
   @override
@@ -153,8 +156,18 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       store: _downloads,
       resolveUrl: (song, {force = false}) => _api.streamUrl(song, force: force),
     )..init();
+    // The equalizer has to be part of the pipeline handed to the player's
+    // constructor; `just_audio` offers no way to attach an effect afterwards.
+    final equalizer = equalizerSupported ? AndroidEqualizer() : null;
     _player = PlayerController(
       api: _api,
+      player: AudioPlayer(
+        audioPipeline: equalizer == null
+            ? null
+            : AudioPipeline(
+                androidAudioEffects: <AndroidAudioEffect>[equalizer],
+              ),
+      ),
       speed: _settings.playbackSpeed,
       crossfade: _settings.crossfade,
       // Asked per track, so a finished download is used from the next load on.
@@ -162,6 +175,10 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       localPath: (song) =>
           _downloadManager.readyPath(song) ?? _local.pathOf(song),
     )..bind();
+    // The bands only exist once the audio platform is up, which happens on the
+    // first load, so this resolves later than initState returns.
+    _equalizer = EqualizerService(settings: _settings, equalizer: equalizer);
+    _equalizer.start();
     // A file picked in an earlier run can be moved or deleted before the next
     // one, so the saved rows are pruned against the disk once they are decoded.
     _local.load().then((_) {
@@ -229,6 +246,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     // The controller is provided by value, so its lifetime is this state's.
     _player.dispose();
+    _equalizer.dispose();
     _downloadManager.dispose();
     _downloads.dispose();
     _local.dispose();
@@ -263,6 +281,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
         Provider<DownloadManager>.value(value: _downloadManager),
         Provider<YtMusicApi>.value(value: _api),
         Provider<ScrobbleService>.value(value: _scrobbler),
+        ChangeNotifierProvider<EqualizerService>.value(value: _equalizer),
         ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
         ChangeNotifierProvider<PlayerController>.value(value: _player),
       ],
