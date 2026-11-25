@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Apple Music</string>
+    <string name="widget_label">Now Playing</string>
+    <string name="widget_description">Shows the current track with play, previous and next controls.</string>
+    <string name="widget_previous">Previous track</string>
+    <string name="widget_next">Next track</string>
+    <string name="widget_toggle">Play or pause</string>
+</resources>

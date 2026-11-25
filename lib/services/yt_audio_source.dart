@@ -1,16 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 
 import '../models/song.dart';
 import 'yt_music_api.dart';
 
-/// The notification / lock-screen metadata for [song].
+/// The media-session metadata for [song].
 ///
 /// Shared by the streaming and the offline source so a track looks the same
-/// whether or not it is cached.
+/// whether or not it is cached, and by [AriaAudioHandler] when it publishes the
+/// queue to the notification, the lock screen and Android Auto.
 MediaItem mediaItemFor(Song song) => MediaItem(
   id: song.id,
   title: song.title,
@@ -18,6 +19,10 @@ MediaItem mediaItemFor(Song song) => MediaItem(
   album: song.album.isEmpty ? null : song.album,
   duration: song.duration > Duration.zero ? song.duration : null,
   artUri: Uri.tryParse(song.imageUrl),
+  extras: {
+    if (song.albumId.isNotEmpty) 'albumId': song.albumId,
+    if (song.artistId.isNotEmpty) 'artistId': song.artistId,
+  },
 );
 
 /// An [AudioSource] that resolves its stream URL only when the player actually
@@ -29,9 +34,8 @@ MediaItem mediaItemFor(Song song) => MediaItem(
 ///  * the URLs YouTube hands out are signed and expire, so resolving early
 ///    means a track played 40 minutes later can already be dead.
 ///
-/// Each instance carries a [MediaItem] tag because `just_audio_background`
-/// casts `source.tag as MediaItem` when it publishes the queue to the
-/// notification / lock screen.
+/// Each instance carries a [MediaItem] tag so the media session has the
+/// track's metadata in hand the moment the player starts on it.
 class YtAudioSource extends StreamAudioSource {
   YtAudioSource({required this.song, required YtMusicApi api})
     : _api = api,

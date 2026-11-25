@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
   just_audio: ^0.9.46
-  just_audio_background: ^0.0.1-beta.17
+  audio_service: ^0.18.19
   audio_session: ^0.1.25
   http: ^1.2.2
   cached_network_image: ^3.4.1

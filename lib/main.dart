@@ -1,10 +1,12 @@
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 
 import 'services/app_settings.dart';
+import 'services/aria_audio_handler.dart';
+import 'services/aria_media_library.dart';
 import 'services/download_manager.dart';
 import 'services/download_store.dart';
 import 'services/equalizer_service.dart';
@@ -18,8 +20,16 @@ import 'services/player_controller.dart';
 import 'services/scrobble_service.dart';
 import 'services/search_router.dart';
 import 'services/taste_profile.dart';
+import 'services/widget_bridge.dart';
 import 'ui/apple_theme.dart';
 import 'ui/root_shell.dart';
+
+/// The app's single media session handler.
+///
+/// Null when the platform refused to start the service, which only happens on
+/// desktop and web; playback itself still works there, just without the
+/// notification, lock screen and Android Auto.
+AriaAudioHandler? ariaHandler;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,11 +38,18 @@ Future<void> main() async {
   // reads as a dead screen. Say what happened instead.
   ErrorWidget.builder = (details) => _BuildFailure(details: details);
 
+  // One media session for the whole app. The handler is created here, before
+  // the first frame, because Android binds the service early; it stays inert
+  // until [_AriaAppState] hands it the player.
   try {
-    await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.aria.player.playback',
-      androidNotificationChannelName: 'Playback',
-      androidNotificationOngoing: true,
+    ariaHandler = await AudioService.init<AriaAudioHandler>(
+      builder: AriaAudioHandler.new,
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.aria.player.playback',
+        androidNotificationChannelName: 'Playback',
+        androidNotificationOngoing: true,
+        preloadArtwork: true,
+      ),
     ).timeout(const Duration(seconds: 5));
   } catch (e) {
     debugPrint('Background audio unavailable: $e');
@@ -142,6 +159,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final LocalLibrary _local;
   late final ScrobbleService _scrobbler;
   late final EqualizerService _equalizer;
+  late final AriaWidgetBridge _widget;
   late Brightness _platformBrightness;
 
   @override
@@ -175,6 +193,15 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       localPath: (song) =>
           _downloadManager.readyPath(song) ?? _local.pathOf(song),
     )..bind();
+    // The media session mirrors the player; it is attached only once the
+    // player exists, and the stores it browses are already constructed.
+    ariaHandler?.attach(
+      _player,
+      AriaStoreLibrary(library: _library, downloads: _downloads, api: _api),
+    );
+    // The home-screen widget is drawn natively, so it only needs the text it
+    // shows and the transport state.
+    _widget = AriaWidgetBridge()..attach(_player);
     // The bands only exist once the audio platform is up, which happens on the
     // first load, so this resolves later than initState returns.
     _equalizer = EqualizerService(settings: _settings, equalizer: equalizer);
@@ -244,6 +271,9 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _settings.removeListener(_syncPlayback);
     _library.removeListener(_syncTaste);
     WidgetsBinding.instance.removeObserver(this);
+    // Detached before the player goes away so neither keeps a dead listener.
+    _widget.detach();
+    ariaHandler?.detach();
     // The controller is provided by value, so its lifetime is this state's.
     _player.dispose();
     _equalizer.dispose();

@@ -256,7 +256,10 @@ class PlayerController extends ChangeNotifier {
     if (_sleepAtTrackEnd) {
       _sleepAtTrackEnd = false;
       _player.pause();
-      _player.seek(Duration.zero, index: max(0, min(_index, _order.length - 1)));
+      _player.seek(
+        Duration.zero,
+        index: max(0, min(_index, _order.length - 1)),
+      );
       _notifyThrottled(immediate: true);
       return;
     }
@@ -747,17 +750,17 @@ class PlayerController extends ChangeNotifier {
   }
 
   void cycleRepeat() {
-    switch (_repeat) {
-      case RepeatMode.off:
-        _repeat = RepeatMode.all;
-        break;
-      case RepeatMode.all:
-        _repeat = RepeatMode.one;
-        break;
-      case RepeatMode.one:
-        _repeat = RepeatMode.off;
-        break;
-    }
+    setRepeat(switch (_repeat) {
+      RepeatMode.off => RepeatMode.all,
+      RepeatMode.all => RepeatMode.one,
+      RepeatMode.one => RepeatMode.off,
+    });
+  }
+
+  /// Sets the repeat mode directly, for callers that already know which one
+  /// they want (the media session reports an absolute mode, not a step).
+  void setRepeat(RepeatMode mode) {
+    _repeat = mode;
     _player.setLoopMode(switch (_repeat) {
       RepeatMode.off => LoopMode.off,
       RepeatMode.all => LoopMode.all,
