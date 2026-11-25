@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **331/331 passing**.
+Last verified: analyze clean, `flutter test` **372/372 passing**.
 
 ## Portable SSD setup
 
@@ -62,18 +62,21 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 5 | 10-band equalizer | ⬜ Batch 5 |
 | 6 | Home-screen widgets + Android Auto | ⬜ Batch 6, highest risk |
 
+Video playback + subtitles (Batch 4) is an extra pillar that came out of the
+discovery half of Batch 3; see its own section below.
+
 ## Roadmap batch
 
 Parity work is tracked in batches; each one lands as its own commit with tests.
-Batches 1–3 are complete, so the remaining work is Batch 4 onwards.
+Batches 1–4 are complete, so the remaining work is Batch 5 onwards.
 
 | Batch | Scope | Status |
 |---|---|---|
 | 1 | Downloads & offline playback | ✅ done |
 | 2 | Lyrics++ — romanization, translation, blur focus, share card | ✅ done |
 | 3 | Library & discovery — 3A reorder/sort-filter, 3B device imports, 3C moods/genres/podcasts, 3D scrobbling | ✅ done |
-| 4 | Video — 1080p playback + subtitles | ⬜ next |
-| 5 | Native — 10-band equalizer | ⬜ |
+| 4 | Video — muxed video playback + subtitles | ✅ done |
+| 5 | Native — 10-band equalizer | ⬜ next |
 | 6 | Native — home-screen widget → Android Auto → Cast | ⬜ |
 
 Batch 3 was re-scoped partway through: it was originally going to be
@@ -82,7 +85,7 @@ ads**, and dislike counts and comments were ruled out explicitly. The batch was
 replaced with work the app actually needs — library power tools, local imports,
 moods/genres/podcasts, and scrobbling. Do not reintroduce SponsorBlock, RYD or
 comments. The original "Library power tools" and "Discovery" rows are absorbed
-into 3A–3C; only the video half of discovery is left, which is Batch 4.
+into 3A–3C; the video half of discovery became Batch 4.
 
 Note: word-by-word karaoke is **already** in Pillar 1 (enhanced LRC parsing plus
 per-word fill), so Batch 2 covered the remaining lyrics work instead of redoing it.
@@ -253,6 +256,51 @@ are told about exactly that.
 non-2xx statuses for some of them (error 9 arrives with 403). `_call` therefore
 decodes the body regardless of status and lets `error` win over the HTTP code;
 throwing the body away turns a dead session into an endless retry.
+
+## Batch 4 — Video playback + subtitles
+
+Optional, and off by default: the player shows a moving picture in the artwork
+slot instead of the cover, with captions over it. **Audio never moves.** The
+video element is muted and merely chases the audio's position, so gapless
+queues, crossfade, the lock screen, sleep timer and scrobbling all behave
+exactly as they do with the screen off.
+
+- `lib/models/subtitle.dart` — `SubtitleTrack`/`SubtitleCue` plus an SRT and
+  WebVTT parser. Format is detected from the **content** (`WEBVTT` after BOM
+  strip), never from a file extension. `clean()` strips `<...>`/`{\...}` tags and
+  unescapes `&amp;`-style entities; `cueAt` is a binary search and `covers` is
+  inclusive at both ends so a cue never flickers for one frame.
+- `lib/services/yt_music_api.dart` — `videoUrl`, `hasVideo`, `captionVtt`,
+  `captionLanguages`. Three caches (`_videos`, `_captions`, `_hasVideo`), kept
+  separate from `_streams` because most playback never asks for them.
+- `lib/ui/widgets/video_stage.dart` — `VideoStage`. Opens a muted
+  `VideoPlayerController.networkUrl(..., VideoPlayerOptions(mixWithOthers: true))`,
+  seeks to the audio position, then reconciles on every player notification and
+  on a 500 ms timer (seek when drift > 400 ms). Falls back to `AlbumArt` when the
+  track has no video or the stream fails.
+- Settings: `videoEnabled` (`aria.video`, **false**) and `subtitlesEnabled`
+  (`aria.subtitles`, **true**), in the Playback sheet rather than the Settings
+  one.
+- Tests: `test/subtitle_test.dart` (25), `test/video_api_test.dart` (14),
+  2 new cases in `test/playback_options_test.dart`.
+
+### Video-specific gotchas
+
+- Only `streamingData.formats` is usable: it is the muxed (audio+video) list and
+  it caps at **720p**. `adaptiveFormats` has no audio, so a 1080p entry there
+  would need a second player and silent desync. 720p is the honest ceiling;
+  `_pickVideoUrl` still takes the highest muxed rendition present.
+- Scoring prefers MP4/H.264 heavily over a taller VP9/WebM, because codec support
+  is a real device risk and resolution is not.
+- `hasVideo` must reject `MUSIC_VIDEO_TYPE_ATV` (found by walking for
+  `videoDetails`). Art tracks have a video stream too — it is just the still
+  cover — so a stream alone proves nothing.
+- `video_player` resolved to **2.10.1** under Flutter 3.35.7, not the newest.
+- Caption `baseUrl`s are built by appending `&fmt=vtt`; a fake URL without a
+  query string needs `?fmt=vtt` instead, so the separator is chosen from whether
+  the URL already contains `?`.
+- When `languageCode` is missing from a caption track, the language comes from
+  the URL's `lang=` parameter — that is what the download implicitly asks for.
 
 ## Pillar 5 — Equalizer
 

@@ -13,9 +13,9 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Hal | Status |
 |---|---|
 | Lokasi project | `E:\code\dev\aria` |
-| Commit terakhir | `a150fa9` — "Fix stale share-picker text across tracks" |
+| Commit terakhir | `bd7a2f7` — "Show the music video in the player with optional captions" |
 | Analyze | bersih |
-| Test suite | **220/220 lulus** |
+| Test suite | **372/372 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
 | SDK + emulator | lengkap di `E:`, AVD portabel, `flutter emulators` jalan |
 | Pilar 1 — Synced lyrics + romanisasi + terjemahan + share card | ✅ selesai |
@@ -23,10 +23,10 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Pilar 3 — Listening stats / Aria Wrapped | ✅ selesai |
 | Pilar 4 — Offline caching / downloads | ✅ selesai (Batch 1) |
 | Batch 2 — Lyrics++ (romanisasi, terjemahan, blur focus, share card) | ✅ selesai |
-| Batch 3 — Metadata & light social (SponsorBlock, RYD, komentar) | ⬜ **berikutnya** |
-| Batch 4 — Discovery (Podcast, Moods & Genres, video 1080p) | ⬜ |
-| Batch 5 — Library power tools (playlist kustom, multi-akun, local files) | ⬜ |
-| Batch 6 — Native (EQ 10-band → widget → Android Auto → Cast) | ⬜ risiko tertinggi |
+| Batch 3 — Library & discovery (3A reorder/sort, 3B impor lokal, 3C moods/genre/podcast, 3D scrobbling) | ✅ selesai |
+| Batch 4 — Video playback + subtitle | ✅ selesai |
+| Batch 5 — Native: EQ 10-band | ⬜ **berikutnya** |
+| Batch 6 — Native: widget → Android Auto → Cast | ⬜ risiko tertinggi |
 
 Detail teknis tiap pilar ada di `E:\code\dev\aria\HANDOFF.md`.
 
@@ -142,7 +142,7 @@ $flutter = 'E:\code\dev\tools\flutter\bin\flutter.bat'
 Yang harus keluar:
 
 - Versi **3.35.7** (Dart 3.9.2)
-- **`All tests passed!`** dengan angka **220**
+- **`All tests passed!`** dengan angka **372**
 
 Kalau `--version` error `Unable to determine engine version` → bagian 3 belum
 dijalankan.
@@ -290,10 +290,10 @@ sebagai contoh pola terbaru yang sudah dipakai.
 
 Konteks: app Flutter "Aria" — klien YouTube Music bergaya Apple Music (Cupertino).
 Upgrade mengikuti metodologi Amati-Tiru-Modifikasi, referensi SimpMusic (Kotlin/Compose).
-Pilar 1-4 (Batch 1: downloads & offline, Batch 2: lyrics extras & share card) selesai,
-test suite hijau 220/220, analyze bersih.
-Batch berikutnya: Batch 3 — Metadata & light social (SponsorBlock, Return YouTube
-Dislike, komentar).
+Pilar 1-4 (Batch 1: downloads & offline, Batch 2: lyrics extras & share card,
+Batch 3: library & discovery + scrobbling, Batch 4: video playback + subtitles)
+selesai, test suite hijau 372/372, analyze bersih.
+Batch berikutnya: Batch 5 — Native EQ 10-band.
 
 Project ada di SSD portable. Sebelum mulai, konfirmasi:
   $env:PUB_CACHE, $env:GRADLE_USER_HOME, $env:ANDROID_HOME, $env:JAVA_HOME
@@ -338,6 +338,8 @@ Aturan yang harus diikuti:
 | `aria\lib\services\lyrics_share.dart` | `LyricsShareSelection` — model pilih baris (maks 3, harus berurutan) |
 | `aria\lib\ui\widgets\share_lyrics_sheet.dart` | Sheet pilih baris → preview kartu → share |
 | `aria\lib\ui\screens\listening_screen.dart` | Contoh pola screen |
+| `aria\lib\models\subtitle.dart` | Parser SRT + WebVTT (deteksi format dari isi, bukan ekstensi) |
+| `aria\lib\ui\widgets\video_stage.dart` | Slot artwork yang bisa jadi video; audio tetap dari player asli |
 | `aria\lib\main.dart` | Urutan provider + cara store di-attach |
 | `aria\lib\ui\apple_theme.dart` | Semua token warna & tipografi |
 | `aria\lib\services\player_controller.dart` | Ownership crossfade/speed/sleep |
