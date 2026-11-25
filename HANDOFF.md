@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **220/220 passing**.
+Last verified: analyze clean, `flutter test` **331/331 passing**.
 
 ## Portable SSD setup
 
@@ -59,22 +59,30 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 2 | Sleep timer + crossfade + playback speed | ✅ done |
 | 3 | Listening stats / "Aria Wrapped" | ✅ done |
 | 4 | Offline caching / downloads | ✅ done (Batch 1) |
-| 5 | 10-band equalizer | ⬜ Batch 6 |
+| 5 | 10-band equalizer | ⬜ Batch 5 |
 | 6 | Home-screen widgets + Android Auto | ⬜ Batch 6, highest risk |
 
 ## Roadmap batch
 
-SimpMusic parity is tracked in six batches; each one lands as its own commit with
-tests. Batches 1 and 2 are complete.
+Parity work is tracked in batches; each one lands as its own commit with tests.
+Batches 1–3 are complete, so the remaining work is Batch 4 onwards.
 
 | Batch | Scope | Status |
 |---|---|---|
 | 1 | Downloads & offline playback | ✅ done |
 | 2 | Lyrics++ — romanization, translation, blur focus, share card | ✅ done |
-| 3 | Metadata & light social — SponsorBlock, Return YouTube Dislike, comments | ⬜ next |
-| 4 | Discovery — Podcast, Moods & Genres, 1080p video + subtitles | ⬜ |
-| 5 | Library power tools — custom playlists, multi-account, local files, sort/filter | ⬜ |
-| 6 | Native — 10-band EQ → widget → Android Auto → Cast | ⬜ |
+| 3 | Library & discovery — 3A reorder/sort-filter, 3B device imports, 3C moods/genres/podcasts, 3D scrobbling | ✅ done |
+| 4 | Video — 1080p playback + subtitles | ⬜ next |
+| 5 | Native — 10-band equalizer | ⬜ |
+| 6 | Native — home-screen widget → Android Auto → Cast | ⬜ |
+
+Batch 3 was re-scoped partway through: it was originally going to be
+"SponsorBlock, Return YouTube Dislike, comments", but the app ships **without
+ads**, and dislike counts and comments were ruled out explicitly. The batch was
+replaced with work the app actually needs — library power tools, local imports,
+moods/genres/podcasts, and scrobbling. Do not reintroduce SponsorBlock, RYD or
+comments. The original "Library power tools" and "Discovery" rows are absorbed
+into 3A–3C; only the video half of discovery is left, which is Batch 4.
 
 Note: word-by-word karaoke is **already** in Pillar 1 (enhanced LRC parsing plus
 per-word fill), so Batch 2 covered the remaining lyrics work instead of redoing it.
@@ -205,6 +213,47 @@ lookup in `download_button.dart` uses `Provider.of<DownloadStore?>(context)`.
 A nullable `T` returns `null` instead of throwing `ProviderNotFoundException`,
 and the widget falls back to its resting state.
 
+## Batch 3D — Scrobbling (Last.fm + ListenBrainz)
+
+Both services are driven from one place so they always agree with the local
+listening history: `ListenStats` decides when a listen counts, and both services
+are told about exactly that.
+
+- `lib/models/scrobble_track.dart` — `ScrobbleTrack{artist,title,album,
+  albumArtist,playedAt,duration}`. `fromSong` returns null for empty artist or
+  title and for `local:`/`import:` ids, so files that never came from YouTube
+  Music are not scrobbled. `key` dedupes inside the queue.
+- `lib/services/scrobbler.dart` — `ScrobbleOutcome{ok,ignored,retry,unauthorized}`
+  and the `Scrobbler` interface (`name`, `isConfigured`, `nowPlaying`,
+  `scrobble`). `ignored` means the service took the request and discarded the
+  listen itself, so it is settled and must not be retried.
+- `lib/services/lastfm_scrobbler.dart` — signed HTTP. `sign()` drops `format`,
+  `callback` and `api_sig`, sorts the rest, concatenates `keyvalue`, appends the
+  secret and MD5s. Signing `format` gets error 13. `track.scrobble` needs
+  **indexed** params even for a single listen (`artist[0]`, `timestamp[0]`,
+  `chosenByUser[0]=1`), caps at 50 per call; `track.updateNowPlaying` uses
+  unindexed params.
+- `lib/services/listenbrainz_scrobbler.dart` — `submit-listens` with
+  `listen_type` `playing_now` or `import` and `Authorization: Token <token>`.
+  No app key is needed: every account issues its own token, so this works out of
+  the box with no secret baked into the build.
+- `lib/services/scrobble_service.dart` — the queue. One queue **per backend**, so
+  Last.fm failing does not make ListenBrainz receive a listen twice. 200 pending
+  max (oldest dropped), batches of 50, retry at 30/120/600/1800 s, persisted at
+  `aria.scrobble.v1`. `flush()` is serialised and drains leftovers in a second
+  pass. Credential failures drop the batch and surface a status line instead of
+  retrying forever — a dead token cannot be fixed by trying again.
+- Now playing is deduped per song for 5 minutes, because a pause and resume fires
+  the player listener again for the same track.
+- Settings → Scrobbling (`lib/ui/widgets/scrobble_options.dart`) holds the token
+  fields, the Last.fm key/secret plus the browser authorisation dance, and the
+  now-playing toggle.
+
+**Gotcha:** Last.fm returns its error codes **inside a 200 body**, and uses
+non-2xx statuses for some of them (error 9 arrives with 403). `_call` therefore
+decodes the body regardless of status and lets `error` win over the HTTP code;
+throwing the body away turns a dead session into an endless retry.
+
 ## Pillar 5 — Equalizer
 
 Needs a native Android plugin (`android.media.audiofx.Equalizer` is not exposed by
@@ -233,3 +282,9 @@ that degrades to "Unavailable on this device" elsewhere.
   event. Use `unawaited(close())` after the trigger.
 - Download tests use `Directory.systemTemp.createTemp` for the cache dir and a fake
   resolver closure instead of a real `YtMusicApi`.
+- `LastfmScrobbler`/`ListenBrainzScrobbler` take a `MockClient`; assert on
+  `request.bodyFields` for the signed form and on `jsonDecode(request.body)` for
+  ListenBrainz. A `Scrobbler` fake implementing the interface is enough to drive
+  `ScrobbleService` without any HTTP.
+- `ScrobbleService.start()` needs a `Listenable`, so a fake `ChangeNotifier` with
+  a `ping()` is how now-playing dedupe is tested.
