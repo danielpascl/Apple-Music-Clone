@@ -18,6 +18,13 @@ class AppSettings extends ChangeNotifier {
   static const _lyricsRomanizationKey = 'aria.lyricsRomanization';
   static const _playbackSpeedKey = 'aria.playbackSpeed';
   static const _crossfadeKey = 'aria.crossfade';
+  static const _scrobbleNowPlayingKey = 'aria.scrobbleNowPlaying';
+  static const _listenBrainzKey = 'aria.scrobbleListenBrainz';
+  static const _listenBrainzTokenKey = 'aria.scrobbleListenBrainzToken';
+  static const _lastfmKey = 'aria.scrobbleLastfm';
+  static const _lastfmApiKeyPref = 'aria.scrobbleLastfmKey';
+  static const _lastfmSecretPref = 'aria.scrobbleLastfmSecret';
+  static const _lastfmSessionPref = 'aria.scrobbleLastfmSession';
 
   SharedPreferences? _prefs;
   ThemeMode _themeMode = ThemeMode.system;
@@ -31,6 +38,13 @@ class AppSettings extends ChangeNotifier {
   bool _lyricsRomanization = false;
   double _playbackSpeed = 1;
   int _crossfadeSeconds = 0;
+  bool _scrobbleNowPlaying = true;
+  bool _listenBrainzEnabled = false;
+  String _listenBrainzToken = '';
+  bool _lastfmEnabled = false;
+  String _lastfmApiKey = '';
+  String _lastfmSecret = '';
+  String _lastfmSession = '';
 
   ThemeMode get themeMode => _themeMode;
 
@@ -65,7 +79,8 @@ class AppSettings extends ChangeNotifier {
   bool get lyricsRomanization => _lyricsRomanization;
 
   /// True when the lyrics pane should ask the network for anything.
-  bool get wantsLyricsExtras => _lyricsTranslation.isNotEmpty || _lyricsRomanization;
+  bool get wantsLyricsExtras =>
+      _lyricsTranslation.isNotEmpty || _lyricsRomanization;
 
   /// Playback rate, remembered across sessions.
   double get playbackSpeed => _playbackSpeed;
@@ -74,6 +89,37 @@ class AppSettings extends ChangeNotifier {
   int get crossfadeSeconds => _crossfadeSeconds;
 
   Duration get crossfade => Duration(seconds: _crossfadeSeconds);
+
+  /// Whether a track reports itself as playing the moment it starts.
+  ///
+  /// Separate from the finished listen: some listeners want their history
+  /// filled without broadcasting what they are doing right now.
+  bool get scrobbleNowPlaying => _scrobbleNowPlaying;
+
+  bool get listenBrainzEnabled =>
+      _listenBrainzEnabled && listenBrainzToken.isNotEmpty;
+
+  String get listenBrainzToken => _listenBrainzToken.trim();
+
+  bool get lastfmEnabled => _lastfmEnabled && lastfmSession.isNotEmpty;
+
+  String get lastfmApiKey => _lastfmApiKey.trim();
+
+  String get lastfmSecret => _lastfmSecret.trim();
+
+  String get lastfmSession => _lastfmSession.trim();
+
+  /// True when at least one service will accept a listen.
+  bool get hasScrobbler => listenBrainzEnabled || lastfmEnabled;
+
+  /// Short summary for the Settings row.
+  String get scrobblerLabel {
+    final parts = <String>[
+      if (listenBrainzEnabled) 'ListenBrainz',
+      if (lastfmEnabled) 'Last.fm',
+    ];
+    return parts.isEmpty ? 'Off' : parts.join(' · ');
+  }
 
   Future<void> load({String? deviceRegion, String? deviceLanguage}) async {
     _prefs ??= await SharedPreferences.getInstance();
@@ -105,6 +151,16 @@ class AppSettings extends ChangeNotifier {
       2.0,
     );
     _crossfadeSeconds = (_prefs?.getInt(_crossfadeKey) ?? 0).clamp(0, 12);
+    _scrobbleNowPlaying = _prefs?.getBool(_scrobbleNowPlayingKey) ?? true;
+    _listenBrainzToken = _prefs?.getString(_listenBrainzTokenKey) ?? '';
+    _listenBrainzEnabled =
+        (_prefs?.getBool(_listenBrainzKey) ?? false) &&
+        _listenBrainzToken.isNotEmpty;
+    _lastfmApiKey = _prefs?.getString(_lastfmApiKeyPref) ?? '';
+    _lastfmSecret = _prefs?.getString(_lastfmSecretPref) ?? '';
+    _lastfmSession = _prefs?.getString(_lastfmSessionPref) ?? '';
+    _lastfmEnabled =
+        (_prefs?.getBool(_lastfmKey) ?? false) && _lastfmSession.isNotEmpty;
     notifyListeners();
   }
 
@@ -277,4 +333,79 @@ class AppSettings extends ChangeNotifier {
 
   String get crossfadeLabel =>
       _crossfadeSeconds == 0 ? 'Off' : '${_crossfadeSeconds}s';
+
+  /// Turns the "now playing" broadcast on or off for every service at once.
+  Future<void> setScrobbleNowPlaying(bool value) async {
+    if (_scrobbleNowPlaying == value) return;
+    _scrobbleNowPlaying = value;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setBool(_scrobbleNowPlayingKey, value);
+  }
+
+  /// Stores the ListenBrainz user token. An empty token also switches the
+  /// service off, because the toggle means nothing without one.
+  Future<void> setListenBrainzToken(String token) async {
+    final next = token.trim();
+    if (_listenBrainzToken == next) return;
+    _listenBrainzToken = next;
+    if (next.isEmpty) _listenBrainzEnabled = false;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setString(_listenBrainzTokenKey, next);
+    if (next.isEmpty) await _prefs?.setBool(_listenBrainzKey, false);
+  }
+
+  /// Enables or disables ListenBrainz. Enabling without a token is refused so
+  /// the row cannot claim a connection that does not exist.
+  Future<void> setListenBrainzEnabled(bool value) async {
+    final next = value && _listenBrainzToken.isNotEmpty;
+    if (_listenBrainzEnabled == next) return;
+    _listenBrainzEnabled = next;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setBool(_listenBrainzKey, next);
+  }
+
+  /// Stores the application key and shared secret Last.fm issued for this app.
+  /// Both are needed before an account can be connected.
+  Future<void> setLastfmCredentials({
+    required String apiKey,
+    required String secret,
+  }) async {
+    final key = apiKey.trim();
+    final shared = secret.trim();
+    if (_lastfmApiKey == key && _lastfmSecret == shared) return;
+    _lastfmApiKey = key;
+    _lastfmSecret = shared;
+    if (key.isEmpty || shared.isEmpty) _lastfmEnabled = false;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setString(_lastfmApiKeyPref, key);
+    await _prefs?.setString(_lastfmSecretPref, shared);
+    if (key.isEmpty || shared.isEmpty) {
+      await _prefs?.setBool(_lastfmKey, false);
+    }
+  }
+
+  /// Stores the session key handed back by `auth.getSession`.
+  Future<void> setLastfmSession(String session) async {
+    final next = session.trim();
+    if (_lastfmSession == next) return;
+    _lastfmSession = next;
+    if (next.isEmpty) _lastfmEnabled = false;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setString(_lastfmSessionPref, next);
+    if (next.isEmpty) await _prefs?.setBool(_lastfmKey, false);
+  }
+
+  Future<void> setLastfmEnabled(bool value) async {
+    final next = value && _lastfmSession.isNotEmpty;
+    if (_lastfmEnabled == next) return;
+    _lastfmEnabled = next;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setBool(_lastfmKey, next);
+  }
 }

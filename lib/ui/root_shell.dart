@@ -20,6 +20,7 @@ import 'screens/search_screen.dart';
 import 'widgets/aria_tab_bar.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/playback_options.dart';
+import 'widgets/scrobble_options.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
@@ -715,6 +716,12 @@ class _SettingsSheet extends StatelessWidget {
                     label: 'Downloads',
                     detail: _downloadsDetail(context),
                     onTap: () => _openDownloads(context),
+                  ),
+                  _SettingsRow(
+                    icon: CupertinoIcons.chart_bar_alt_fill,
+                    label: 'Scrobbling',
+                    detail: settings.scrobblerLabel,
+                    onTap: () => showScrobbleOptions(context),
                   ),
                 ],
               ),

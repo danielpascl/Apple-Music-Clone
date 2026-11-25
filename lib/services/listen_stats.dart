@@ -115,6 +115,12 @@ class ListenStats extends ChangeNotifier {
   final DateTime Function() _clock;
   SharedPreferences? _prefs;
 
+  /// Called once per listen, at the moment it is credited.
+  ///
+  /// Kept as a plain callback rather than a stream: there is exactly one
+  /// listener (scrobbling) and it must not be able to slow the tick down.
+  void Function(Song song)? onCredit;
+
   Listenable? _player;
   bool _loaded = false;
 
@@ -171,17 +177,23 @@ class ListenStats extends ChangeNotifier {
     return streak;
   }
 
-  List<ArtistStat> topArtists([int limit = 5]) =>
-      _ranked(_artists.values, (s) => s.listened, (s) => s.plays).take(limit)
-          .toList();
+  List<ArtistStat> topArtists([int limit = 5]) => _ranked(
+    _artists.values,
+    (s) => s.listened,
+    (s) => s.plays,
+  ).take(limit).toList();
 
-  List<AlbumStat> topAlbums([int limit = 5]) =>
-      _ranked(_albums.values, (s) => s.listened, (s) => s.plays).take(limit)
-          .toList();
+  List<AlbumStat> topAlbums([int limit = 5]) => _ranked(
+    _albums.values,
+    (s) => s.listened,
+    (s) => s.plays,
+  ).take(limit).toList();
 
-  List<SongStat> topSongs([int limit = 5]) =>
-      _ranked(_songs.values, (s) => s.listened, (s) => s.plays).take(limit)
-          .toList();
+  List<SongStat> topSongs([int limit = 5]) => _ranked(
+    _songs.values,
+    (s) => s.listened,
+    (s) => s.plays,
+  ).take(limit).toList();
 
   static List<T> _ranked<T>(
     Iterable<T> items,
@@ -318,6 +330,7 @@ class ListenStats extends ChangeNotifier {
       _credited = true;
       _credit(song);
       credited = true;
+      onCredit?.call(song);
     }
 
     _prune();
@@ -338,9 +351,7 @@ class ListenStats extends ChangeNotifier {
     final album = song.album.trim();
     final existingAlbum = _albums[album];
     if (existingAlbum != null) {
-      _albums[album] = existingAlbum.copyWith(
-        plays: existingAlbum.plays + 1,
-      );
+      _albums[album] = existingAlbum.copyWith(plays: existingAlbum.plays + 1);
     }
     final existingSong = _songs[song.id];
     if (existingSong != null) {

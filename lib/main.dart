@@ -13,6 +13,7 @@ import 'services/regions.dart';
 import 'services/yt_music_api.dart';
 import 'services/library_store.dart';
 import 'services/player_controller.dart';
+import 'services/scrobble_service.dart';
 import 'services/search_router.dart';
 import 'services/taste_profile.dart';
 import 'ui/apple_theme.dart';
@@ -137,6 +138,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final DownloadStore _downloads;
   late final DownloadManager _downloadManager;
   late final LocalLibrary _local;
+  late final ScrobbleService _scrobbler;
   late Brightness _platformBrightness;
 
   @override
@@ -167,6 +169,8 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       LocalImporter.prune(_local);
     });
     _stats = ListenStats();
+    // The service only observes: it never changes what the history records.
+    _scrobbler = ScrobbleService(settings: _settings, stats: _stats);
     _library.addListener(_syncTaste);
     _syncTaste();
     _settings.addListener(_syncRegion);
@@ -181,6 +185,9 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
         position: () => _player.position,
         playing: () => _player.isPlaying,
       );
+      // Started after the history is attached so a listen that arrives during
+      // the first tick is still reported.
+      _scrobbler.start(_player, () => _player.current);
     });
     _platformBrightness =
         WidgetsBinding.instance.platformDispatcher.platformBrightness;
@@ -226,6 +233,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _downloads.dispose();
     _local.dispose();
     _stats.dispose();
+    _scrobbler.dispose();
     super.dispose();
   }
 
@@ -254,6 +262,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<LocalLibrary>.value(value: _local),
         Provider<DownloadManager>.value(value: _downloadManager),
         Provider<YtMusicApi>.value(value: _api),
+        Provider<ScrobbleService>.value(value: _scrobbler),
         ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
         ChangeNotifierProvider<PlayerController>.value(value: _player),
       ],
