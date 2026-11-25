@@ -3,9 +3,17 @@ import 'package:flutter/cupertino.dart';
 import '../models/collection.dart';
 import 'apple_theme.dart';
 import 'screens/collection_screen.dart';
+import 'screens/podcast_screen.dart';
 
 /// Pushes the detail screen for a [Collection] onto the current tab navigator.
+///
+/// Podcast cards carry a `podcast:` prefix because a channel and a show resolve
+/// through different endpoints, so they are routed here rather than in every
+/// shelf that can show one.
 Future<void> openCollection(BuildContext context, Collection collection) {
+  if (collection.id.startsWith('podcast:')) {
+    return openPodcast(context, collection);
+  }
   return Navigator.of(context).push(
     CupertinoPageRoute<void>(
       builder: (_) => CollectionScreen(collection: collection),

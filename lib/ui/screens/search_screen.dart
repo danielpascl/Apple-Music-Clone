@@ -14,6 +14,7 @@ import '../widgets/aria_dialog.dart';
 import '../widgets/download_button.dart';
 import '../widgets/shelves.dart';
 import '../widgets/track_row.dart';
+import 'moods_screen.dart';
 import 'now_playing.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -126,7 +127,11 @@ class _SearchScreenState extends State<SearchScreen> {
       context: context,
       builder: (sheetContext) => CupertinoActionSheet(
         title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        message: Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+        message: Text(
+          song.artist,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           CupertinoActionSheetAction(
             onPressed: () {
@@ -258,6 +263,11 @@ class _SearchScreenState extends State<SearchScreen> {
           onTap: (c) => openCollection(context, c),
         ),
         CollectionShelf(
+          title: 'Podcasts',
+          items: results.podcasts,
+          onTap: (c) => openCollection(context, c),
+        ),
+        CollectionShelf(
           title: 'Playlists',
           items: results.playlists,
           onTap: (c) => openCollection(context, c),
@@ -320,7 +330,31 @@ class _SearchLanding extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Browse Categories', style: AppleText.title2(context)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Browse Categories',
+                  style: AppleText.title2(context),
+                ),
+              ),
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                pressedOpacity: 0.4,
+                onPressed: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(builder: (_) => const MoodsScreen()),
+                ),
+                child: Text(
+                  'See All',
+                  style: AppleText.subhead(context).copyWith(
+                    color: AppleColors.brandOf(context),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           GridView.count(
             crossAxisCount: 2,

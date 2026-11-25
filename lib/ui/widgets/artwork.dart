@@ -98,6 +98,88 @@ class AlbumArt extends StatelessWidget {
   );
 }
 
+/// Wide 16:9 artwork used by podcasts: channel banners and episode stills.
+///
+/// Unlike [AlbumArt] the width is the constraint and the height follows, since
+/// those images are always full-bleed.
+class WideArt extends StatelessWidget {
+  const WideArt({
+    super.key,
+    required this.imageUrl,
+    required this.width,
+    this.radius = 10,
+    this.aspectRatio = 16 / 9,
+    this.fit = BoxFit.cover,
+  });
+
+  final String imageUrl;
+  final double width;
+  final double radius;
+  final double aspectRatio;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = width / aspectRatio;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 3.0;
+    final decodeAt = math.max((width * dpr).round(), 320);
+
+    final fallback = Container(
+      width: width,
+      height: height,
+      color: AppleColors.fillOf(context),
+      alignment: Alignment.center,
+      child: Icon(
+        CupertinoIcons.mic,
+        size: height * 0.4,
+        color: AppleColors.tertiaryLabelOf(context),
+      ),
+    );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: imageUrl.isEmpty
+            ? fallback
+            : _image(context, decodeAt, height, fallback),
+      ),
+    );
+  }
+
+  Widget _image(
+    BuildContext context,
+    int decodeAt,
+    double height,
+    Widget fallback,
+  ) {
+    if (isFileArtwork(imageUrl)) {
+      return Image.file(
+        File(artworkFilePath(imageUrl)),
+        width: width,
+        height: height,
+        fit: fit,
+        cacheWidth: decodeAt,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: imageUrl,
+      width: width,
+      height: height,
+      fit: fit,
+      memCacheWidth: decodeAt,
+      maxWidthDiskCache: decodeAt,
+      filterQuality: FilterQuality.medium,
+      fadeInDuration: const Duration(milliseconds: 180),
+      placeholder: (_, __) => fallback,
+      errorWidget: (_, __, ___) => fallback,
+    );
+  }
+}
+
 /// Circular avatar used for artists.
 class ArtistAvatar extends StatelessWidget {
   const ArtistAvatar({super.key, required this.imageUrl, required this.size});

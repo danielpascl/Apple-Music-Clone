@@ -8,6 +8,8 @@ import '../models/artist.dart';
 import '../models/collection.dart';
 import '../models/home_feed.dart';
 import '../models/lyrics.dart';
+import '../models/mood_genre.dart';
+import '../models/podcast.dart';
 import '../models/song.dart';
 import 'billboard_chart.dart';
 import 'regions.dart';
@@ -57,6 +59,8 @@ class YtMusicApi {
     _browseCache.clear();
     _homeCache = null;
     _lyricsCache.clear();
+    // Tile labels are localized, so the whole moods & genres grid is stale.
+    _moodsCache = null;
   }
 
   /// Switches market. Every response we hold was fetched for the old market,
@@ -76,6 +80,8 @@ class YtMusicApi {
     _genreCardArt.clear();
     _billboardSongs.clear();
     _chartInFlight.clear();
+    // The grid is a per-market catalogue, so its tile list is too.
+    _moodsCache = null;
   }
 
   final http.Client _client;
@@ -106,6 +112,7 @@ class YtMusicApi {
     'albums': 'EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D',
     'artists': 'EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D',
     'playlists': 'EgWKAQIoAWoKEAkQChAFEAMQBA%3D%3D',
+    'podcasts': 'EgWKAQJYAWoKEAkQChAFEAMQBA%3D%3D',
   };
 
   /// Seed used to pick a different radio seed on every station tap.
@@ -232,6 +239,9 @@ class YtMusicApi {
     ('Arabic', 'ggMPOg1uX3VOQWxsblVZTFNE', 'lo1PkLBtckA'),
     ('African', 'ggMPOg1uX0UzWGxlRE5jMDVk', 'Tmcj0ezT7zk'),
     ('Family', 'ggMPOg1uXzMyY3J2SGM0bVh5', 'W--EztqhBHg'),
+    // Bollywood was missing from the hand-written table; it used to be
+    // reachable only through search. Its cover fills in once the page opens.
+    ('Bollywood & Indian', 'ggMPOg1uX2hacTRJOU5KcndD', ''),
   ];
 
   static const _cacheTtl = Duration(minutes: 5);
@@ -272,6 +282,11 @@ class YtMusicApi {
   /// only the very first render.
   final _chartCardArt = <String, String>{};
   final _genreCardArt = <String, String>{};
+
+  /// The moods hub changes only when YouTube adds a seasonal tile, so it is
+  /// fetched once per cache window and reused by the hub and the search tile.
+  ({DateTime at, List<MoodGenre> items})? _moodsCache;
+
   bool _artWarming = false;
   DateTime? _artWarmedAt;
   static const _artTtl = Duration(minutes: 15);
@@ -890,13 +905,18 @@ class YtMusicApi {
         subtitle: 'Top songs',
         // Once the genre page has been opened at least once, the tile shows
         // whoever is actually topping that chart.
-        imageUrl: _genreCardArt[genre.$1] ?? _fallbackArt(genre.$3),
+        imageUrl: _genreCardArt[genre.$1] ?? _seedArt(genre.$3),
         kind: CollectionKind.chart,
         songCount: 50,
       );
     }
     return null;
   }
+
+  /// Seed artwork for a card that has never been resolved. Genres added from
+  /// the live mood grid carry no seed, so they start blank and fill in the
+  /// first time the page opens.
+  static String _seedArt(String seed) => seed.isEmpty ? '' : _fallbackArt(seed);
 
   /// Resolves a genre card into its 50-song chart.
   ///
@@ -924,7 +944,210 @@ class YtMusicApi {
         songCount: songs.length,
       );
     }
+
+    // Pages such as "Decades" carry no playable song shelf at all — they only
+    // list decade playlists — so the newest one stands in for the chart. An
+    // empty page with a retry button would be the alternative, and that reads
+    // as a bug next to every other genre that works.
+    for (final shelf in _shelves(body)) {
+      for (final item in shelf.items) {
+        final node = item['musicTwoRowItemRenderer'];
+        if (node is! Map) continue;
+        final id = _browseId(node, 'VL');
+        if (id == null) continue;
+        final playlist = await getPlaylist(id, title: card.title);
+        if (playlist == null || playlist.songs.isEmpty) continue;
+        if (playlist.imageUrl.isNotEmpty) {
+          _genreCardArt[card.title] = playlist.imageUrl;
+        }
+        return Collection(
+          id: card.id,
+          title: card.title,
+          subtitle: playlist.title,
+          imageUrl: playlist.imageUrl.isEmpty
+              ? card.imageUrl
+              : playlist.imageUrl,
+          kind: CollectionKind.chart,
+          songs: playlist.songs,
+          songCount: playlist.songs.length,
+        );
+      }
+    }
     return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Moods & genres
+  // ---------------------------------------------------------------------------
+
+  /// The "Moods & genres" hub, as two groups of coloured tiles.
+  ///
+  /// The tiles are published by the bureau every few weeks (Hanukkah comes and
+  /// goes), so the grid is read live rather than hard-coded; only the genre
+  /// chart table needed a static copy, because Home has to render before any
+  /// network call finishes.
+  Future<List<MoodGenre>> getMoodsAndGenres() async {
+    final cached = _moodsCache;
+    if (cached != null && DateTime.now().difference(cached.at) < _cacheTtl) {
+      return cached.items;
+    }
+
+    final body = await _browse('FEmusic_moods_and_genres');
+    final out = <MoodGenre>[];
+    final seen = <String>{};
+
+    for (final node in _walk(body)) {
+      final grid = node['gridRenderer'];
+      if (grid is! Map) continue;
+
+      final header = grid['header'];
+      var group = '';
+      if (header is Map) {
+        final gridHeader = header['gridHeaderRenderer'];
+        if (gridHeader is Map) group = _text(gridHeader['title']);
+      }
+
+      final items = grid['items'];
+      if (items is! List) continue;
+
+      for (final item in items.whereType<Map>()) {
+        final button = item['musicNavigationButtonRenderer'];
+        if (button is! Map) continue;
+
+        final params = _browseParams(button['clickCommand']);
+        if (params.isEmpty || !seen.add(params)) continue;
+
+        final name = _text(button['buttonText']).trim();
+        if (name.isEmpty) continue;
+
+        var color = 0;
+        final solid = button['solid'];
+        if (solid is Map) {
+          final stripe = solid['leftStripeColor'];
+          if (stripe is num) color = stripe.toInt();
+        }
+
+        out.add(
+          MoodGenre(name: name, params: params, group: group, color: color),
+        );
+      }
+    }
+
+    if (out.isNotEmpty) {
+      _moodsCache = (at: DateTime.now(), items: out);
+    }
+    return out;
+  }
+
+  /// One mood or genre page: a playable song shelf for genres, playlist
+  /// shelves for moods.
+  Future<MoodGenrePage> getMoodGenrePage(MoodGenre tile) async {
+    final body = await _browseCategory(tile.params);
+    final shelves = <BrowseShelf>[];
+    for (final shelf in _shelves(body)) {
+      if (shelf.items.isEmpty) continue;
+      final items = _twoRowCollections(shelf.items);
+      if (items.isEmpty) continue;
+      shelves.add(BrowseShelf(title: shelf.title, items: items));
+    }
+    return MoodGenrePage(songs: _songsFromRows(_rows(body)), shelves: shelves);
+  }
+
+  /// Podcast channels matching [query]. Podcasts have no browse landing page
+  /// (`FEmusic_podcasts` is a 404), so search is the only way in.
+  Future<List<Collection>> searchPodcasts(
+    String query, {
+    int limit = 12,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    final body = await _search(trimmed, 'podcasts');
+
+    final out = <Collection>[];
+    final seen = <String>{};
+    for (final row in _rows(body)) {
+      final id = _browseId(row, 'UC');
+      if (id == null || !seen.add(id)) continue;
+      final columns = _flexColumns(row);
+      if (columns.isEmpty || columns.first.isEmpty) continue;
+      final parts = _metaParts(row);
+      out.add(
+        Collection(
+          id: 'podcast:$id',
+          title: columns.first,
+          subtitle: parts.isEmpty ? 'Podcast' : parts.join(' · '),
+          imageUrl: _thumb(row) ?? '',
+          kind: CollectionKind.playlist,
+        ),
+      );
+      if (out.length == limit) break;
+    }
+    return out;
+  }
+
+  /// A podcast channel: banner, avatar, subscriber count, latest episodes and
+  /// whatever shows it publishes.
+  Future<PodcastChannel?> getPodcastChannel(String id) async {
+    final body = await _browseCached(id);
+
+    Map? visual;
+    for (final node in _walk(body)) {
+      final header = node['musicVisualHeaderRenderer'];
+      if (header is Map) {
+        visual = header;
+        break;
+      }
+    }
+
+    final name = visual == null ? _header(body).title : _text(visual['title']);
+    if (name.isEmpty) return null;
+
+    final episodes = _episodes(body);
+    final shows = <Collection>[];
+    final playlists = <Collection>[];
+    for (final shelf in _shelves(body)) {
+      final items = _twoRowCollections(shelf.items);
+      for (final item in items) {
+        if (item.id.startsWith('podcast:')) {
+          shows.add(item);
+        } else {
+          playlists.add(item);
+        }
+      }
+    }
+
+    return PodcastChannel(
+      id: id,
+      name: name,
+      avatarUrl: visual == null
+          ? ''
+          : (_thumb(visual['foregroundThumbnail']) ?? ''),
+      bannerUrl: visual == null ? '' : (_thumb(visual['thumbnail']) ?? ''),
+      subscribers: _subscribers(body),
+      episodes: episodes,
+      shows: shows,
+      playlists: playlists,
+    );
+  }
+
+  /// A podcast series (`MPSPPL…`).
+  ///
+  /// Its page has no `primaryContents`; the header and the episode shelf both
+  /// live under the first tab, which is why `_header` is not enough on its own
+  /// for the artwork (that one needs the header node itself, not a walk).
+  Future<PodcastShow?> getPodcastShow(String id) async {
+    final body = await _browseCached(id);
+    final header = _header(body);
+    if (header.title.isEmpty) return null;
+
+    return PodcastShow(
+      id: id,
+      title: header.title,
+      author: header.artist,
+      description: header.description,
+      imageUrl: header.image,
+      episodes: _episodes(body),
+    );
   }
 
   /// "Trending now" is Spotify's Today's Top Hits, resolved onto playable
@@ -1092,12 +1315,17 @@ class YtMusicApi {
       query,
       limit: 8,
     ).catchError((_) => const <Collection>[]);
+    final podcasts = searchPodcasts(
+      query,
+      limit: 6,
+    ).catchError((_) => const <Collection>[]);
 
     return SearchResults(
       songs: await songs,
       albums: await albums,
       artists: await artists,
       playlists: await playlists,
+      podcasts: await podcasts,
     );
   }
 
@@ -1956,6 +2184,137 @@ class YtMusicApi {
   static String _fallbackArt(String videoId) =>
       'https://i.ytimg.com/vi/$videoId/maxresdefault.jpg';
 
+  static String _browseParams(Object? node) {
+    for (final n in _walk(node)) {
+      final params = n['params'];
+      if (params is String && params.isNotEmpty) return params;
+    }
+    return '';
+  }
+
+  static String? _anyBrowseId(Object? node) {
+    for (final n in _walk(node)) {
+      final id = n['browseId'];
+      if (id is String && id.isNotEmpty) return id;
+    }
+    return null;
+  }
+
+  /// Two-row items (`musicTwoRowItemRenderer`) are the shape every playlist
+  /// grid uses: mood pages, the channel's shows shelf, and the decades genre
+  /// pages. They are not songs, so they become [Collection]s.
+  static List<Collection> _twoRowCollections(List<Map<String, dynamic>> items) {
+    final out = <Collection>[];
+    final seen = <String>{};
+    for (final item in items) {
+      final node = item['musicTwoRowItemRenderer'];
+      if (node is! Map) continue;
+
+      final raw = _anyBrowseId(node);
+      if (raw == null || !seen.add(raw)) continue;
+
+      // Titles routinely carry a trailing space ("Hits Café "), which shows up
+      // as a ragged right edge in every card.
+      final title = _text(node['title']).trim();
+      if (title.isEmpty) continue;
+
+      final subtitle = _text(node['subtitle']);
+      out.add(
+        Collection(
+          // A podcast series has no playlist browse id, so it is tagged here
+          // and routed to the show screen instead.
+          id: raw.startsWith('MPSPPL') ? 'podcast:$raw' : raw,
+          title: title,
+          subtitle: subtitle.replaceAll('•', '·'),
+          imageUrl: _thumb(node) ?? '',
+          kind: raw.startsWith('MPRE')
+              ? CollectionKind.album
+              : CollectionKind.playlist,
+          songCount: _songCount(
+            subtitle.split('•').map((e) => e.trim()).toList(),
+          ),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Podcast episodes use `musicMultiRowListItemRenderer`, whose duration is a
+  /// word form ("9 min 6 sec") rather than a clock, and whose video type is
+  /// rejected everywhere else as a podcast episode.
+  static List<PodcastEpisode> _episodes(Object? body) {
+    final out = <PodcastEpisode>[];
+    final seen = <String>{};
+    for (final node in _walk(body)) {
+      final row = node['musicMultiRowListItemRenderer'];
+      if (row is! Map) continue;
+
+      final id = _videoId(row);
+      if (id == null || !seen.add(id)) continue;
+
+      final title = _text(row['title']);
+      if (title.isEmpty) continue;
+
+      final meta = _text(
+        row['subtitle'],
+      ).split('•').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+      out.add(
+        PodcastEpisode(
+          song: Song(
+            id: id,
+            title: title,
+            artist: '',
+            album: '',
+            imageUrl: _thumb(row) ?? _fallbackArt(id),
+            duration: _parseWordDuration(_durationText(row)) ?? Duration.zero,
+          ),
+          date: meta.isEmpty ? '' : meta.last,
+          description: _text(row['description']),
+        ),
+      );
+    }
+    return out;
+  }
+
+  static String _durationText(Map row) {
+    for (final node in _walk(row)) {
+      final progress = node['musicPlaybackProgressRenderer'];
+      if (progress is Map) return _text(progress['durationText']);
+    }
+    return '';
+  }
+
+  static final _wordDurationPart = RegExp(
+    r'(\d+)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)',
+  );
+
+  static Duration? _parseWordDuration(String value) {
+    if (value.trim().isEmpty) return null;
+    var matched = false;
+    var total = Duration.zero;
+    for (final match in _wordDurationPart.allMatches(value.toLowerCase())) {
+      final count = int.parse(match.group(1)!);
+      matched = true;
+      total += switch (match.group(2)!.substring(0, 3)) {
+        'hou' || 'hr' => Duration(hours: count),
+        'min' => Duration(minutes: count),
+        _ => Duration(seconds: count),
+      };
+    }
+    return matched ? total : null;
+  }
+
+  static String _subscribers(Object? body) {
+    for (final node in _walk(body)) {
+      final button = node['subscribeButtonRenderer'];
+      if (button is! Map) continue;
+      final count = _text(button['subscriberCountText']);
+      if (count.isNotEmpty) return count;
+    }
+    return '';
+  }
+
   static List<Collection> _collectionsFromRows(
     Map<String, dynamic> body,
     CollectionKind kind,
@@ -2109,13 +2468,19 @@ class SearchResults {
     this.albums = const [],
     this.artists = const [],
     this.playlists = const [],
+    this.podcasts = const [],
   });
 
   final List<Song> songs;
   final List<Collection> albums;
   final List<Artist> artists;
   final List<Collection> playlists;
+  final List<Collection> podcasts;
 
   bool get isEmpty =>
-      songs.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty;
+      songs.isEmpty &&
+      albums.isEmpty &&
+      artists.isEmpty &&
+      playlists.isEmpty &&
+      podcasts.isEmpty;
 }
