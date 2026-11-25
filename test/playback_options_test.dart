@@ -39,7 +39,9 @@ void main() {
   setUp(() {
     settings = AppSettings();
     player = PlayerController(
-      api: YtMusicApi(client: MockClient((_) async => http.Response('{}', 200))),
+      api: YtMusicApi(
+        client: MockClient((_) async => http.Response('{}', 200)),
+      ),
     );
   });
 
@@ -79,7 +81,10 @@ void main() {
   testWidgets('a sleep timer counts down and can be cancelled', (tester) async {
     await open(tester);
 
-    expect(find.text('Pauses playback once the timer runs out.'), findsOneWidget);
+    expect(
+      find.text('Pauses playback once the timer runs out.'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('15 min'));
     // Not pumpAndSettle: the countdown ticks every second and would keep
@@ -94,10 +99,58 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(player.sleepArmed, isFalse);
-    expect(find.text('Pauses playback once the timer runs out.'), findsOneWidget);
+    expect(
+      find.text('Pauses playback once the timer runs out.'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('stopping at the end of the track is offered too', (tester) async {
+  testWidgets('video is off by default and hides the subtitle switch', (
+    tester,
+  ) async {
+    await open(tester);
+
+    expect(settings.videoEnabled, isFalse);
+    expect(find.text('VIDEO'), findsOneWidget);
+    expect(find.text('SUBTITLES'), findsNothing);
+    expect(
+      find.text('Shows the cover art while the music plays.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('On'));
+    await tester.pumpAndSettle();
+
+    expect(settings.videoEnabled, isTrue);
+    expect(find.text('SUBTITLES'), findsOneWidget);
+    expect(
+      find.text(
+        'Plays the music video in the artwork slot. '
+        'Uses much more data.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('subtitles default on and can be turned off', (tester) async {
+    await settings.setVideoEnabled(true);
+    await open(tester);
+
+    expect(settings.subtitlesEnabled, isTrue);
+    // Video's own "On" plus the subtitle one.
+    expect(find.text('On'), findsNWidgets(2));
+
+    // Three "Off" pills exist (video, subtitles, crossfade); the subtitle one
+    // is the middle of them in tree order.
+    await tester.tap(find.text('Off').at(1));
+    await tester.pumpAndSettle();
+
+    expect(settings.subtitlesEnabled, isFalse);
+  });
+
+  testWidgets('stopping at the end of the track is offered too', (
+    tester,
+  ) async {
     await open(tester);
 
     await tester.tap(find.text('End of track'));

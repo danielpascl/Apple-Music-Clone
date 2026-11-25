@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/song.dart';
+import '../../services/app_settings.dart';
 import '../../services/library_store.dart';
 import '../../services/playback_clock.dart';
 import '../../services/player_controller.dart';
@@ -12,6 +13,7 @@ import '../widgets/aria_slider.dart';
 import '../widgets/artwork.dart';
 import '../widgets/playback_options.dart';
 import '../widgets/track_row.dart';
+import '../widgets/video_stage.dart';
 import 'lyrics_screen.dart';
 
 class NowPlayingScreen extends StatefulWidget {
@@ -313,12 +315,19 @@ class _PlayerViewState extends State<_PlayerView>
                         child: Column(
                           children: [
                             const SizedBox(height: 4),
-                            AlbumArt(
-                              imageUrl: song.imageUrl,
-                              size: _artSize(context),
-                              radius: 12,
-                              shadow: true,
-                            ),
+                            if (context.watch<AppSettings>().videoEnabled)
+                              VideoStage(
+                                song: song,
+                                player: player,
+                                size: _artSize(context),
+                              )
+                            else
+                              AlbumArt(
+                                imageUrl: song.imageUrl,
+                                size: _artSize(context),
+                                radius: 12,
+                                shadow: true,
+                              ),
                             const SizedBox(height: 30),
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -681,9 +690,7 @@ class _BottomActions extends StatelessWidget {
         _Action(
           icon: CupertinoIcons.speedometer,
           label: speedLabel(speed),
-          color: (speed - 1).abs() < 0.001
-              ? fg
-              : AppleColors.brandOf(context),
+          color: (speed - 1).abs() < 0.001 ? fg : AppleColors.brandOf(context),
           onTap: () => showPlaybackOptions(context),
         ),
         _Action(
@@ -691,9 +698,7 @@ class _BottomActions extends StatelessWidget {
               ? CupertinoIcons.moon_fill
               : CupertinoIcons.moon,
           label: sleepLabel,
-          color: player.sleepArmed
-              ? AppleColors.brandOf(context)
-              : fg,
+          color: player.sleepArmed ? AppleColors.brandOf(context) : fg,
           onTap: () => showPlaybackOptions(context),
         ),
       ],

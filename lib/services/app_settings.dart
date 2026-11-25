@@ -25,6 +25,8 @@ class AppSettings extends ChangeNotifier {
   static const _lastfmApiKeyPref = 'aria.scrobbleLastfmKey';
   static const _lastfmSecretPref = 'aria.scrobbleLastfmSecret';
   static const _lastfmSessionPref = 'aria.scrobbleLastfmSession';
+  static const _videoEnabledKey = 'aria.video';
+  static const _subtitlesKey = 'aria.subtitles';
 
   SharedPreferences? _prefs;
   ThemeMode _themeMode = ThemeMode.system;
@@ -45,6 +47,8 @@ class AppSettings extends ChangeNotifier {
   String _lastfmApiKey = '';
   String _lastfmSecret = '';
   String _lastfmSession = '';
+  bool _videoEnabled = false;
+  bool _subtitlesEnabled = true;
 
   ThemeMode get themeMode => _themeMode;
 
@@ -112,6 +116,15 @@ class AppSettings extends ChangeNotifier {
   /// True when at least one service will accept a listen.
   bool get hasScrobbler => listenBrainzEnabled || lastfmEnabled;
 
+  /// Whether the player shows the music video instead of the cover art.
+  ///
+  /// Off by default: most listeners want audio, and the video stream costs
+  /// several times the bandwidth of the audio one.
+  bool get videoEnabled => _videoEnabled;
+
+  /// Whether captions are fetched and drawn over the video.
+  bool get subtitlesEnabled => _subtitlesEnabled;
+
   /// Short summary for the Settings row.
   String get scrobblerLabel {
     final parts = <String>[
@@ -161,6 +174,8 @@ class AppSettings extends ChangeNotifier {
     _lastfmSession = _prefs?.getString(_lastfmSessionPref) ?? '';
     _lastfmEnabled =
         (_prefs?.getBool(_lastfmKey) ?? false) && _lastfmSession.isNotEmpty;
+    _videoEnabled = _prefs?.getBool(_videoEnabledKey) ?? false;
+    _subtitlesEnabled = _prefs?.getBool(_subtitlesKey) ?? true;
     notifyListeners();
   }
 
@@ -333,6 +348,23 @@ class AppSettings extends ChangeNotifier {
 
   String get crossfadeLabel =>
       _crossfadeSeconds == 0 ? 'Off' : '${_crossfadeSeconds}s';
+
+  /// Switches the player between cover art and the music video.
+  Future<void> setVideoEnabled(bool value) async {
+    if (_videoEnabled == value) return;
+    _videoEnabled = value;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setBool(_videoEnabledKey, value);
+  }
+
+  Future<void> setSubtitlesEnabled(bool value) async {
+    if (_subtitlesEnabled == value) return;
+    _subtitlesEnabled = value;
+    notifyListeners();
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setBool(_subtitlesKey, value);
+  }
 
   /// Turns the "now playing" broadcast on or off for every service at once.
   Future<void> setScrobbleNowPlaying(bool value) async {

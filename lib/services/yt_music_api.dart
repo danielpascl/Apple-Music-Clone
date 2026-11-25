@@ -1780,24 +1780,41 @@ class YtMusicApi {
       for (final entry in list.whereType<Map>()) {
         final base = entry['baseUrl'];
         if (base is! String || base.isEmpty) continue;
-        final lang = '${entry['languageCode'] ?? ''}'.trim();
-        final label = '${entry['name']?['simpleText'] ?? entry['name'] ?? ''}'
+        // `languageCode` is normally present; when it is not, the `lang=`
+        // parameter in the URL still names the language, and that is what the
+        // download would implicitly ask for anyway.
+        var code = '${entry['languageCode'] ?? ''}'.trim();
+        if (code.isEmpty) code = _langFromUrl(base);
+        final name = '${entry['name']?['simpleText'] ?? entry['name'] ?? ''}'
             .trim();
-        final key = '$lang|$base';
+        final key = '$code|$base';
         if (!seen.add(key)) continue;
         out.add((
-          lang: lang.isEmpty ? 'und' : lang,
-          label: label.isEmpty ? (lang.isEmpty ? 'Subtitles' : lang) : label,
+          lang: code.isEmpty ? 'und' : code,
+          label: name.isNotEmpty ? name : (code.isEmpty ? 'Subtitles' : code),
           url: base,
         ));
       }
     }
-    // `track.vtt` is a no-op unless the endpoint honours it, but it costs
-    // nothing and saves a parse when it does.
+    // `&fmt=vtt` is a no-op unless the endpoint honours it, but it costs
+    // nothing and saves a parse when it does. The separator depends on whether
+    // the base URL already carries a query string.
     return [
       for (final track in out)
-        (lang: track.lang, label: track.label, url: '${track.url}&fmt=vtt'),
+        (
+          lang: track.lang,
+          label: track.label,
+          url: '${track.url}${track.url.contains('?') ? '&' : '?'}fmt=vtt',
+        ),
     ];
+  }
+
+  /// The `lang` query parameter of a caption URL, or `''` when absent.
+  static String _langFromUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return '';
+    final lang = uri.queryParameters['lang'] ?? uri.queryParameters['tlang'];
+    return lang?.trim() ?? '';
   }
 
   /// The highest-quality **muxed** rendition, i.e. one that carries both audio

@@ -96,13 +96,9 @@ class _PlaybackOptionsSheet extends StatelessWidget {
                           player.sleepArmed &&
                           !player.sleepAtTrackEnd &&
                           player.sleepRemaining != null &&
-                          _matchesRemaining(
-                            player.sleepRemaining!,
-                            minutes,
-                          ),
-                      onTap: () => player.startSleepTimer(
-                        Duration(minutes: minutes),
-                      ),
+                          _matchesRemaining(player.sleepRemaining!, minutes),
+                      onTap: () =>
+                          player.startSleepTimer(Duration(minutes: minutes)),
                     ),
                   _Choice(
                     label: 'End of track',
@@ -111,6 +107,43 @@ class _PlaybackOptionsSheet extends StatelessWidget {
                   ),
                 ],
               ),
+
+              _Section(
+                title: 'Video',
+                footnote: _videoFootnote(settings),
+                children: [
+                  _Choice(
+                    label: 'Off',
+                    selected: !settings.videoEnabled,
+                    onTap: () => settings.setVideoEnabled(false),
+                  ),
+                  _Choice(
+                    label: 'On',
+                    selected: settings.videoEnabled,
+                    onTap: () => settings.setVideoEnabled(true),
+                  ),
+                ],
+              ),
+
+              if (settings.videoEnabled)
+                _Section(
+                  title: 'Subtitles',
+                  footnote:
+                      'Captions come from the video itself, so a track '
+                      'uploaded without them shows none.',
+                  children: [
+                    _Choice(
+                      label: 'Off',
+                      selected: !settings.subtitlesEnabled,
+                      onTap: () => settings.setSubtitlesEnabled(false),
+                    ),
+                    _Choice(
+                      label: 'On',
+                      selected: settings.subtitlesEnabled,
+                      onTap: () => settings.setSubtitlesEnabled(true),
+                    ),
+                  ],
+                ),
 
               _Section(
                 title: 'Crossfade',
@@ -141,6 +174,12 @@ class _PlaybackOptionsSheet extends StatelessWidget {
     final delta = remaining - target;
     return delta.inSeconds >= 0 && delta.inSeconds <= 1;
   }
+
+  /// Explains what the switch costs, since the difference is real: a muxed
+  /// 720p stream is roughly ten times the bitrate of the audio-only one.
+  static String _videoFootnote(AppSettings settings) => settings.videoEnabled
+      ? 'Plays the music video in the artwork slot. Uses much more data.'
+      : 'Shows the cover art while the music plays.';
 
   static String? _sleepFootnote(PlayerController player) {
     if (player.sleepAtTrackEnd) return 'Stopping after this track.';
@@ -251,7 +290,9 @@ class _Choice extends StatelessWidget {
               : AppleColors.fillOf(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: selected ? brand.withValues(alpha: 0.55) : const Color(0x00000000),
+            color: selected
+                ? brand.withValues(alpha: 0.55)
+                : const Color(0x00000000),
           ),
         ),
         child: Text(
