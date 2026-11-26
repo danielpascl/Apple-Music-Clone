@@ -161,6 +161,7 @@ Pemanasan Gradle sudah diselesaikan di mesin ini dan diverifikasi **offline**:
 | Build APK pertama (butuh internet) | ~38 menit |
 | Build ulang `--offline` | **95 detik, BUILD SUCCESSFUL** |
 | APK hasil | `build\app\outputs\flutter-apk\app-debug.apk` — 172,0 MB (debug) |
+| APK release | `app-release.apk` — **56,5 MB** (`flutter build apk --release`) |
 
 Catatan: angka "~2.5 GB" di versi panduan sebelumnya **salah**. Engine artifact
 Flutter, NDK 27, dan toolchain AGP membuat cache final jauh lebih besar. Jangan
@@ -169,7 +170,10 @@ panik kalau ukurannya 5+ GB.
 APK debug naik dari 149,7 MB ke **172,0 MB** di Batch 6. Penyebabnya bukan
 fitur baru: `libVkLayer_khronos_validation.so` (14,1 MB, hanya ada di build
 debug), `kernel_blob.bin`, dan media3 yang di-dex jadi beberapa file. Build
-release tidak terpengaruh.
+release tidak terpengaruh — `app-release.apk` hanya **56,5 MB**.
+
+Release masih ditandatangani dengan keystore debug (`signingConfigs.debug`),
+jadi bisa dipasang manual tapi **belum layak Play Store**. Lihat aturan 14.
 
 Verifikasi cepat bahwa cache memang utuh (tanpa internet):
 
@@ -385,3 +389,9 @@ Aturan yang harus diikuti:
     succeeded", padahal build-nya sukses. Lihat baris `√ Built build\web`.
 13. Widget dan Android Auto **tidak bisa** diverifikasi lewat web preview atau
     emulator tanpa Google Play — butuh device fisik.
+14. `app-release.apk` (56,5 MB) masih ditandatangani keystore **debug**
+    (`signingConfigs.debug` di `android/app/build.gradle.kts`). Cukup untuk
+    dipasang manual dan dites di HP, tapi Play Store menolaknya. Untuk rilis
+    sungguhan: buat keystore (`keytool -genkey`), tambahkan `signingConfigs`,
+    lalu ganti baris `signingConfig = signingConfigs.getByName("debug")`.
+    Simpan keystore itu — kalau hilang, update aplikasi tidak bisa lagi.
