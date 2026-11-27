@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **419/419 passing**, debug APK builds.
+Last verified: analyze clean, `flutter test` **419/419 passing**, debug and release APKs build.
 
 ## Portable SSD setup
 
