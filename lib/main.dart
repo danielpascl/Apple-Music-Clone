@@ -1,4 +1,5 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:just_audio/just_audio.dart';
@@ -18,6 +19,7 @@ import 'services/yt_music_api.dart';
 import 'services/library_store.dart';
 import 'services/player_controller.dart';
 import 'services/scrobble_service.dart';
+import 'services/search_history.dart';
 import 'services/search_router.dart';
 import 'services/taste_profile.dart';
 import 'services/widget_bridge.dart';
@@ -47,12 +49,29 @@ Future<void> main() async {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'com.aria.player.playback',
         androidNotificationChannelName: 'Playback',
-        androidNotificationOngoing: true,
+        // Pausing used to leave the foreground state and drop the wake lock,
+        // which let Android freeze or kill the process the moment playback
+        // stopped — for instance while another app held audio focus with the
+        // screen off. Staying foreground keeps the session alive so the track
+        // can resume. `androidNotificationOngoing` has to stay false: it only
+        // works together with stopping the foreground on pause.
+        androidStopForegroundOnPause: false,
         preloadArtwork: true,
       ),
     ).timeout(const Duration(seconds: 5));
   } catch (e) {
     debugPrint('Background audio unavailable: $e');
+  }
+
+  // Declares the app as a music player to the platform. Without this the
+  // Android audio attributes and the iOS session category are only guessed at
+  // from `just_audio`'s lazy default, and an interruption (a video in another
+  // app, a phone call) is not reported back reliably enough to resume.
+  try {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+  } catch (e) {
+    debugPrint('Audio session unavailable: $e');
   }
 
   // Resolving the market before the first frame stops Home from fetching one
@@ -158,6 +177,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final DownloadManager _downloadManager;
   late final LocalLibrary _local;
   late final ScrobbleService _scrobbler;
+  late final SearchHistory _searchHistory;
   late final EqualizerService _equalizer;
   late final AriaWidgetBridge _widget;
   late Brightness _platformBrightness;
@@ -213,6 +233,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       LocalImporter.prune(_local);
     });
     _stats = ListenStats();
+    _searchHistory = SearchHistory()..load();
     // The service only observes: it never changes what the history records.
     _scrobbler = ScrobbleService(settings: _settings, stats: _stats);
     _library.addListener(_syncTaste);
@@ -282,6 +303,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _local.dispose();
     _stats.dispose();
     _scrobbler.dispose();
+    _searchHistory.dispose();
     super.dispose();
   }
 
@@ -312,6 +334,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
         Provider<YtMusicApi>.value(value: _api),
         Provider<ScrobbleService>.value(value: _scrobbler),
         ChangeNotifierProvider<EqualizerService>.value(value: _equalizer),
+        ChangeNotifierProvider<SearchHistory>.value(value: _searchHistory),
         ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
         ChangeNotifierProvider<PlayerController>.value(value: _player),
       ],

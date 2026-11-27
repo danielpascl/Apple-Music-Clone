@@ -73,9 +73,9 @@ class _ArtistScreenState extends State<ArtistScreen> {
   List<Song> get _queue => _page?.playableSongs ?? const [];
 
   void _play(Song song, List<Song> queue) {
-    context.read<PlayerController>().playSong(
+    context.read<PlayerController>().playMix(
       song,
-      queue: queue,
+      source: queue,
       label: _artist.name,
     );
     openNowPlaying(context);
@@ -84,7 +84,13 @@ class _ArtistScreenState extends State<ArtistScreen> {
   void _playAll() {
     final queue = _queue;
     if (queue.isEmpty) return;
-    _play(queue.first, queue);
+    // The artist's play button is a request for the discography, not a mix.
+    context.read<PlayerController>().playSong(
+      queue.first,
+      queue: queue,
+      label: _artist.name,
+    );
+    openNowPlaying(context);
   }
 
   void _shuffleAll() {

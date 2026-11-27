@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:aria/services/library_store.dart';
 import 'package:aria/services/player_controller.dart';
+import 'package:aria/services/search_history.dart';
 import 'package:aria/services/search_router.dart';
 import 'package:aria/services/yt_music_api.dart';
 import 'package:aria/ui/screens/collection_screen.dart';
@@ -84,6 +85,7 @@ Widget _harness(YtMusicApi api) => MultiProvider(
     ),
     ChangeNotifierProvider<LibraryStore>(create: (_) => LibraryStore()),
     ChangeNotifierProvider<SearchRouter>(create: (_) => SearchRouter()),
+    ChangeNotifierProvider<SearchHistory>(create: (_) => SearchHistory()),
   ],
   child: const CupertinoApp(home: SearchScreen()),
 );

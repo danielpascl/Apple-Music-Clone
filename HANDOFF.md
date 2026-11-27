@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **419/419 passing**, debug and release APKs build.
+Last verified: analyze clean, `flutter test` **454/454 passing**, debug and release APKs build.
 
 ## Portable SSD setup
 
@@ -61,6 +61,8 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 4 | Offline caching / downloads | ✅ done (Batch 1) |
 | 5 | Equalizer | ✅ done (Batch 5) |
 | 6 | Native — home-screen widget + Android Auto | ✅ done (Batch 6, Cast deferred) |
+| 7 | Rich artist page (SimpMusic parity) | ✅ done |
+| 8 | Four UX revisions — search history, back handling, mix ordering, screen-off audio | ✅ done |
 
 Video playback + subtitles (Batch 4) is an extra pillar that came out of the
 discovery half of Batch 3; see its own section below.
@@ -68,7 +70,8 @@ discovery half of Batch 3; see its own section below.
 ## Roadmap batch
 
 Parity work is tracked in batches; each one lands as its own commit with tests.
-Batches 1–6 are complete. Remaining work is polish plus the deferred Cast pillar.
+Batches 1–6 are complete, plus Pillars 7 and 8. Remaining work is polish plus the
+deferred Cast pillar.
 
 | Batch | Scope | Status |
 |---|---|---|
@@ -470,6 +473,70 @@ full SimpMusic layout, rebuilt from the real payload instead of guessed at.
 - `home_screen.dart`'s Top Artists list is `List<String>` names from
   `TasteProfile`, so it has no ids and still routes through `SearchRouter`.
 
+## Pillar 8 — Four UX revisions
+
+Four bugs reported after the artist page shipped. All four were real, and three of
+them had a single root cause each rather than the surface symptom.
+
+**1. Search history.** Past searches vanished with the screen.
+`lib/services/search_history.dart` is a `ChangeNotifier` over
+`SharedPreferences` (`aria.searchHistory`, JSON list, cap 10), modelled on
+`LibraryStore`. Only *deliberate* actions record — pressing Enter and tapping a
+result — never the debounced `_onChanged` that fires on every prefix, otherwise
+the list fills with `b`, `be`, `ber`, `bern`. `search_screen.dart` renders
+`_HistorySection` above Browse Categories when the list is non-empty, with a
+per-row `xmark` and a single `Clear`.
+
+**2. Back closed the app.** `root_shell.dart` keeps **five** `Navigator`s inside
+an `IndexedStack` and had no back handling at all, so Android's back press
+reached the root navigator — which holds exactly one route, `RootShell` — and
+popped the app. `_handleBack()` is a three-step ladder: pop inside the current
+tab → switch to the Home tab → `SystemNavigator.pop()`. The decision itself is
+the pure `shellBackAction(canPop:, index:)`, so it is unit-tested without
+building five navigators. The whole scaffold is wrapped in
+`PopScope(canPop: false, …)`.
+
+**3. Play order.** Tapping any row queued the whole list verbatim, so tapping
+row 3 of a search result marched through rows 4, 5, 6… `playMix` now seeds the
+queue with the tapped song plus the two rows below it (`mixSeeds`), then fills
+from that song's own radio (`RDAMVM<videoId>`) — same genre, comparable
+popularity — via `mergeMix`, capped at 50 and deduped by id. Nothing *before*
+the tapped row is included: the listener chose that row. Falls back to the rest
+of the source list when the radio returns nothing, so the tap still works
+offline. Applied to row taps in search, artist, collection and library; **not**
+to album "Play" buttons, shuffle, the queue view, or the media session, where
+list order is the point.
+
+**4. Music stopped when the screen turned off.** `AudioServiceConfig` had
+`androidNotificationOngoing: true`, which asserts that
+`androidStopForegroundOnPause` is `true` (its default). In
+`AudioService.java`, `exitPlayingState()` then calls `exitForegroundState()` on
+pause — `stopForeground(DETACH)` plus `releaseWakeLock()` — so pausing at a red
+light dropped the partial wake lock, and Android froze the process with the
+screen off. `onStartCommand` returns `START_NOT_STICKY` and `onTaskRemoved` is a
+no-op in `BaseAudioHandler`, so nothing restarted it. Fix: drop
+`androidNotificationOngoing`, set `androidStopForegroundOnPause: false`, and
+configure `AudioSession` explicitly with `AudioSessionConfiguration.music()`
+(`audio_session` was a declared dependency with zero usages before this).
+
+### Pillar 8 gotchas
+
+- `androidNotificationOngoing` and `androidStopForegroundOnPause: false` are
+  mutually exclusive — the assert in `audio_service` fails the build at runtime.
+  Keeping the notification swiped-away-proof costs you the wake lock.
+- `mixSeeds` uses `source.indexWhere`, so a song that is not in the list returns
+  `[song]` rather than throwing. That keeps `playMix` safe for songs reached
+  from a different surface (a shelf, a favourite) than the visible list.
+- The offline fallback must be gated on the song actually being in `source`:
+  `source.sublist(seeds.length)` with `seeds.length == 1` happily queues rows
+  2…n behind an unrelated song. `play_mix_test.dart` caught exactly that.
+- `playMix` skips the radio fetch entirely when `shuffle: true` — shuffling the
+  seeds immediately would make the genre fill pointless.
+- `playSong` already short-circuits when the incoming list equals the live order
+  (`hasSameSongOrder`), so `playMix` delegating to it is free on a repeat tap.
+- `PlayerController` is a plain `ChangeNotifier`, not a `State` — `playMix`
+  awaits a network call, so its guard is a `_disposed` flag, not `mounted`.
+
 ## Test-writing gotchas hit during this work
 
 - `find.byType` must match the **exact generic**: `showAriaDialog<bool>` produces
@@ -493,3 +560,14 @@ full SimpMusic layout, rebuilt from the real payload instead of guessed at.
   `ScrobbleService` without any HTTP.
 - `ScrobbleService.start()` needs a `Listenable`, so a fake `ChangeNotifier` with
   a `ping()` is how now-playing dedupe is tested.
+- `SearchScreen` now reads `SearchHistory` from `Provider`, so **every** harness
+  that mounts it needs `ChangeNotifierProvider<SearchHistory>`. A missing
+  provider fails at `read`, not at construction, so the error points at the tap
+  that triggered it.
+- `YtMusicApi._mix` posts the query in the **JSON body**, not the URL, so a
+  `MockClient` that records `req.url.queryParameters['query']` records `''`.
+  Decode `req.body` and read `query` — and gate on
+  `req.url.path.endsWith('/search')`, because `searchAll` fires five searches
+  (songs, albums, artists, playlists, podcasts) per keystroke.
+- A `SearchHistory` built in a test must be `load()`ed before pumping, or the
+  first frame renders the empty landing page and the assertion races the future.

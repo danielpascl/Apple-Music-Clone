@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/collection.dart';
 import '../../models/song.dart';
+import '../../services/search_history.dart';
 import '../../services/search_router.dart';
 import '../../services/yt_music_api.dart';
 import '../../services/player_controller.dart';
@@ -118,8 +119,23 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _playSong(Song song, List<Song> queue) {
-    context.read<PlayerController>().playSong(song, queue: queue);
+    _remember();
+    context.read<PlayerController>().playMix(
+      song,
+      source: queue,
+      label: _query.isEmpty ? null : _query,
+    );
     openNowPlaying(context);
+  }
+
+  /// Records the term behind the current results.
+  ///
+  /// Only called from deliberate actions — pressing Enter, picking a result —
+  /// so the history holds real searches rather than every debounced prefix.
+  void _remember() {
+    final query = _query.trim();
+    if (query.isEmpty) return;
+    context.read<SearchHistory>().add(query);
   }
 
   void _songActions(Song song, List<Song> queue) {
@@ -177,7 +193,12 @@ class _SearchScreenState extends State<SearchScreen> {
                 onChanged: _onChanged,
                 onSubmitted: (v) {
                   _debounce?.cancel();
-                  if (v.trim().isNotEmpty) _run(v.trim());
+                  final query = v.trim();
+                  if (query.isEmpty) return;
+                  // A submitted term is a finished search, so it is worth
+                  // keeping even before any result is opened.
+                  context.read<SearchHistory>().add(query);
+                  _run(query);
                 },
                 placeholder: 'Artists, Songs, Lyrics, and More',
                 backgroundColor: AppleColors.fillOf(context),
@@ -198,7 +219,11 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _buildBody(SearchResults? results) {
     if (_query.isEmpty) {
       return _SearchLanding(
-        onOpenCollection: (c) => openCollection(context, c),
+        onOpenCollection: (c) {
+          _remember();
+          openCollection(context, c);
+        },
+        onSearch: (query) => _searchFor(query),
       );
     }
     if (_loading && results == null) {
@@ -244,7 +269,10 @@ class _SearchScreenState extends State<SearchScreen> {
             title: 'Artists',
             artists: results.artists,
             size: 112,
-            onTap: (artist) => openArtist(context, artist),
+            onTap: (artist) {
+              _remember();
+              openArtist(context, artist);
+            },
           ),
         if (songs.isNotEmpty) ...[
           const ShelfHeader(title: 'Songs'),
@@ -259,17 +287,26 @@ class _SearchScreenState extends State<SearchScreen> {
         CollectionShelf(
           title: 'Albums',
           items: results.albums,
-          onTap: (c) => openCollection(context, c),
+          onTap: (c) {
+            _remember();
+            openCollection(context, c);
+          },
         ),
         CollectionShelf(
           title: 'Podcasts',
           items: results.podcasts,
-          onTap: (c) => openCollection(context, c),
+          onTap: (c) {
+            _remember();
+            openCollection(context, c);
+          },
         ),
         CollectionShelf(
           title: 'Playlists',
           items: results.playlists,
-          onTap: (c) => openCollection(context, c),
+          onTap: (c) {
+            _remember();
+            openCollection(context, c);
+          },
         ),
       ],
     );
@@ -277,9 +314,10 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 class _SearchLanding extends StatelessWidget {
-  const _SearchLanding({required this.onOpenCollection});
+  const _SearchLanding({required this.onOpenCollection, required this.onSearch});
 
   final void Function(Collection) onOpenCollection;
+  final void Function(String) onSearch;
 
   /// Tile label → genre chart name (see [YtMusicApi.genreCard]).
   static const _genres = <(String, String, IconData, Color)>[
@@ -324,11 +362,16 @@ class _SearchLanding extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final history = context.watch<SearchHistory>();
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 120),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (history.entries.isNotEmpty) ...[
+            _HistorySection(history: history, onSearch: onSearch),
+            const SizedBox(height: 22),
+          ],
           Row(
             children: [
               Expanded(
@@ -403,6 +446,107 @@ class _SearchLanding extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Recent terms, newest first, tappable to run again.
+///
+/// Deliberately flat and text-only: the point is to retype nothing, so every row
+/// is one tap and the clear affordance is a single small button rather than a
+/// menu.
+class _HistorySection extends StatelessWidget {
+  const _HistorySection({required this.history, required this.onSearch});
+
+  final SearchHistory history;
+  final void Function(String) onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text('Recent Searches', style: AppleText.title2(context)),
+            ),
+            CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              pressedOpacity: 0.4,
+              onPressed: history.clear,
+              child: Text(
+                'Clear',
+                style: AppleText.subhead(context).copyWith(
+                  color: AppleColors.brandOf(context),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (final entry in history.entries)
+          _HistoryRow(
+            label: entry,
+            onTap: () => onSearch(entry),
+            onRemove: () => history.remove(entry),
+          ),
+      ],
+    );
+  }
+}
+
+class _HistoryRow extends StatelessWidget {
+  const _HistoryRow({
+    required this.label,
+    required this.onTap,
+    required this.onRemove,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      pressedOpacity: 0.5,
+      onPressed: onTap,
+      child: SizedBox(
+        height: 42,
+        child: Row(
+          children: [
+            Icon(
+              CupertinoIcons.clock,
+              size: 17,
+              color: AppleColors.tertiaryLabelOf(context),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppleText.body(context),
+              ),
+            ),
+            CupertinoButton(
+              padding: const EdgeInsets.only(left: 10),
+              minimumSize: Size.zero,
+              pressedOpacity: 0.4,
+              onPressed: onRemove,
+              child: Icon(
+                CupertinoIcons.xmark,
+                size: 15,
+                color: AppleColors.tertiaryLabelOf(context),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

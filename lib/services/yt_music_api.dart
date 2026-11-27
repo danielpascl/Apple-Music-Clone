@@ -1457,6 +1457,20 @@ class YtMusicApi {
     return _songsFromPanels(body).take(limit).toList();
   }
 
+  /// The endless queue YouTube Music builds around a single track.
+  ///
+  /// Used when a song is played out of a list: the seeds are followed by
+  /// material of the same genre and popularity instead of the rest of the list
+  /// in file order. Best-effort — an empty list means the caller keeps its own
+  /// fallback rather than failing the tap.
+  Future<List<Song>> songRadio(String videoId, {int limit = 40}) async {
+    try {
+      return await _radioSongs(videoId, limit: limit);
+    } catch (_) {
+      return const <Song>[];
+    }
+  }
+
   Future<ArtistPage?> getArtist(String id) async {
     final page = await _artistPage(id);
     if (page == null) return null;

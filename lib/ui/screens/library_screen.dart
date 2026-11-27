@@ -31,7 +31,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   bool _showRecents = false;
 
   void _play(Song song, List<Song> queue) {
-    context.read<PlayerController>().playSong(song, queue: queue);
+    context.read<PlayerController>().playMix(song, source: queue);
     openNowPlaying(context);
   }
 

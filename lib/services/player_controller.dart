@@ -47,6 +47,33 @@ bool hasSameSongOrder(List<Song> a, List<Song> b) {
   return true;
 }
 
+/// The opening run of a mix: the tapped song plus the [successors] tracks that
+/// follow it in [source].
+///
+/// Nothing *before* the tapped row is included — the listener chose that row, so
+/// the mix continues from there instead of rewinding to the top of the list.
+List<Song> mixSeeds(Song song, List<Song> source, {int successors = 2}) {
+  final at = source.indexWhere((s) => s.id == song.id);
+  if (at < 0) return <Song>[song];
+  final run = <Song>[source[at]];
+  for (var i = at + 1; i < source.length && run.length <= successors; i++) {
+    run.add(source[i]);
+  }
+  return run;
+}
+
+/// [seeds] followed by [fill], dropping repeats and stopping at [cap].
+List<Song> mergeMix(List<Song> seeds, List<Song> fill, {int cap = 50}) {
+  final out = <Song>[...seeds];
+  final seen = seeds.map((s) => s.id).toSet();
+  for (final song in fill) {
+    if (out.length >= cap) break;
+    if (!seen.add(song.id)) continue;
+    out.add(song);
+  }
+  return out;
+}
+
 /// Owns the single [AudioPlayer] and every queue / transport operation.
 ///
 /// The queue is published to the player as one [ConcatenatingAudioSource] of
@@ -85,6 +112,7 @@ class PlayerController extends ChangeNotifier {
   int _index = -1;
   bool _loading = false;
   bool _reordering = false;
+  bool _disposed = false;
   int _loadToken = 0;
   bool _completed = false;
   String? _error;
@@ -320,6 +348,39 @@ class PlayerController extends ChangeNotifier {
     _sourceLabel = label;
     _rebuildOrder(anchor: song);
     await _load(current ?? song);
+  }
+
+  /// Starts a mix from [song] instead of replaying [source] in file order.
+  ///
+  /// Playing a track out of a list used to queue the whole list verbatim, so
+  /// tapping the 20th row of a search result marched through rows 21, 22, 23…
+  /// Here the tapped song is followed by the two tracks below it in the list
+  /// (the ones the listener was visibly about to get), and the rest of the
+  /// queue is filled from the song's own radio — same genre, comparable
+  /// popularity — so the queue keeps going instead of dead-ending.
+  ///
+  /// Falls back to [source] when the radio comes back empty, which keeps the
+  /// tap working offline.
+  Future<void> playMix(
+    Song song, {
+    required List<Song> source,
+    String? label,
+    bool shuffle = false,
+  }) async {
+    final seeds = mixSeeds(song, source);
+    var queue = seeds;
+    if (!shuffle) {
+      final radio = await _api.songRadio(song.id, limit: 40);
+      if (radio.isNotEmpty) {
+        queue = mergeMix(seeds, radio);
+      } else if (source.any((s) => s.id == song.id)) {
+        // The radio is unavailable, so continue down the visible list instead.
+        // Only meaningful when the song is actually in it.
+        queue = mergeMix(seeds, source.sublist(seeds.length));
+      }
+    }
+    if (_disposed) return;
+    await playSong(song, queue: queue, label: label, shuffle: shuffle);
   }
 
   Future<void> playCollection(Collection collection) async {
@@ -777,6 +838,7 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _tickThrottle?.cancel();
     _sleepTick?.cancel();
     _sleepFade?.cancel();

@@ -136,9 +136,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
   String get _sectionLabel => _isGenre ? 'Popular songs' : _kindLabel;
 
   void _play(Song song, List<Song> queue) {
-    context.read<PlayerController>().playSong(
+    // A mix rather than the list verbatim: the tapped row, the two below it,
+    // then that song's radio.
+    context.read<PlayerController>().playMix(
       song,
-      queue: queue,
+      source: queue,
       label: _detail?.title,
     );
     openNowPlaying(context);
@@ -147,7 +149,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
   void _playAll() {
     final songs = _visibleSongs();
     if (songs.isEmpty) return;
-    _play(songs.first, songs);
+    // The play button on an album means the album, in its own order — only a
+    // tapped row turns into a mix.
+    context.read<PlayerController>().playSong(
+      songs.first,
+      queue: songs,
+      label: _detail?.title,
+    );
+    openNowPlaying(context);
   }
 
   void _shuffleAll() {
@@ -518,7 +527,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.of(sheetContext).pop();
-              player.playSong(song, queue: queue, label: _detail?.title);
+              player.playMix(song, source: queue, label: _detail?.title);
               openNowPlaying(context);
             },
             child: const Text('Play Now'),

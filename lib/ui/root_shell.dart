@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
@@ -29,6 +30,28 @@ class RootShell extends StatefulWidget {
 
   @override
   State<RootShell> createState() => _RootShellState();
+}
+
+/// What a back press at the shell's root should do.
+enum ShellBackAction {
+  /// A screen is pushed inside the current tab; pop it.
+  popTab,
+
+  /// The tab is at its root but is not Home; go Home.
+  goHome,
+
+  /// Already at Home with nothing pushed; leave the app.
+  exit,
+}
+
+/// The back-press ladder, kept pure so it can be tested without a widget tree.
+ShellBackAction shellBackAction({
+  required bool canPop,
+  required int index,
+}) {
+  if (canPop) return ShellBackAction.popTab;
+  if (index != 0) return ShellBackAction.goHome;
+  return ShellBackAction.exit;
 }
 
 class _RootShellState extends State<RootShell> {
@@ -88,6 +111,28 @@ class _RootShellState extends State<RootShell> {
     );
   }
 
+  /// Android back / iOS edge swipe.
+  ///
+  /// Each tab keeps its own [Navigator], so without this the platform's back
+  /// press reached the root navigator — which has exactly one route — and left
+  /// the app from wherever the user was. The order below is the one the user
+  /// expects: pop inside the tab first, then fall back to Home, then quit.
+  void _handleBack() {
+    final tab = _navigators[_index].currentState;
+    final action = shellBackAction(
+      canPop: tab?.canPop() ?? false,
+      index: _index,
+    );
+    switch (action) {
+      case ShellBackAction.popTab:
+        tab?.maybePop();
+      case ShellBackAction.goHome:
+        setState(() => _index = 0);
+      case ShellBackAction.exit:
+        SystemNavigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final playing = context.select<PlayerController, bool>((p) => p.hasQueue);
@@ -103,46 +148,53 @@ class _RootShellState extends State<RootShell> {
       const SearchScreen(),
     ];
 
-    return CupertinoPageScaffold(
-      backgroundColor: AppleColors.backgroundOf(context),
-      child: Stack(
-        children: [
-          // Content runs edge to edge underneath the floating bar.
-          Positioned.fill(
-            child: IndexedStack(
-              index: _index,
-              children: [
-                for (var i = 0; i < screens.length; i++)
-                  Navigator(
-                    key: _navigators[i],
-                    onGenerateRoute: (settings) => CupertinoPageRoute<void>(
-                      settings: settings,
-                      builder: (_) => screens[i],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _handleBack();
+      },
+      child: CupertinoPageScaffold(
+        backgroundColor: AppleColors.backgroundOf(context),
+        child: Stack(
+          children: [
+            // Content runs edge to edge underneath the floating bar.
+            Positioned.fill(
+              child: IndexedStack(
+                index: _index,
                 children: [
-                  if (playing)
-                    MiniPlayer(onOpen: _openNowPlaying, bottomInset: 0),
-                  AriaTabBar(
-                    currentIndex: _index,
-                    onSelect: (i) => setState(() => _index = i),
-                  ),
+                  for (var i = 0; i < screens.length; i++)
+                    Navigator(
+                      key: _navigators[i],
+                      onGenerateRoute: (settings) => CupertinoPageRoute<void>(
+                        settings: settings,
+                        builder: (_) => screens[i],
+                      ),
+                    ),
                 ],
               ),
             ),
-          ),
-        ],
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (playing)
+                      MiniPlayer(onOpen: _openNowPlaying, bottomInset: 0),
+                    AriaTabBar(
+                      currentIndex: _index,
+                      onSelect: (i) => setState(() => _index = i),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
