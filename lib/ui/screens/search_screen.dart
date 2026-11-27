@@ -244,8 +244,7 @@ class _SearchScreenState extends State<SearchScreen> {
             title: 'Artists',
             artists: results.artists,
             size: 112,
-            onTap: (artist) =>
-                context.read<SearchRouter>().searchFor(artist.name),
+            onTap: (artist) => openArtist(context, artist),
           ),
         if (songs.isNotEmpty) ...[
           const ShelfHeader(title: 'Songs'),

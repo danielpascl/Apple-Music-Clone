@@ -105,6 +105,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
     CollectionKind.playlist => 'Playlist',
     CollectionKind.chart => 'Chart',
     CollectionKind.station => 'Station',
+    CollectionKind.video => 'Video',
   };
 
   bool get _isGenre => widget.collection.id.startsWith('genre:');

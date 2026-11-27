@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
 
+import '../models/artist.dart';
 import '../models/collection.dart';
 import 'apple_theme.dart';
+import 'screens/artist_screen.dart';
 import 'screens/collection_screen.dart';
 import 'screens/podcast_screen.dart';
 
@@ -18,6 +20,13 @@ Future<void> openCollection(BuildContext context, Collection collection) {
     CupertinoPageRoute<void>(
       builder: (_) => CollectionScreen(collection: collection),
     ),
+  );
+}
+
+/// Pushes the artist page for [artist] onto the current tab navigator.
+Future<void> openArtist(BuildContext context, Artist artist) {
+  return Navigator.of(context).push(
+    CupertinoPageRoute<void>(builder: (_) => ArtistScreen(artist: artist)),
   );
 }
 

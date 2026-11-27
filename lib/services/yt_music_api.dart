@@ -1408,6 +1408,13 @@ class YtMusicApi {
         );
       case CollectionKind.station:
         return _station(collection);
+      case CollectionKind.video:
+        // Video cards are ordinary `VL…` playlists behind the scenes.
+        return getPlaylist(
+          collection.id,
+          title: collection.title,
+          imageUrl: collection.imageUrl,
+        );
     }
   }
 
@@ -1455,16 +1462,11 @@ class YtMusicApi {
     if (page == null) return null;
 
     // Channels that are really labels, publishers or auto-generated "Topic"
-    // channels have a header but no albums, singles, bio or playable top songs.
-    // Browsing them yields a page with nothing but an avatar, which reads as a
-    // blank screen. Try to find the real artist page under the same name first,
-    // and only report failure if that also comes up empty.
-    if (page.albums.isNotEmpty ||
-        page.singles.isNotEmpty ||
-        page.bio.isNotEmpty ||
-        page.topSongs.isNotEmpty) {
-      return page;
-    }
+    // channels have a header but no shelves and no bio. Browsing them yields a
+    // page with nothing but an avatar, which reads as a blank screen. Try to
+    // find the real artist page under the same name first, and only report
+    // failure if that also comes up empty.
+    if (!page.isEmpty) return page;
 
     final match = await _realArtistFor(page.artist.name, exclude: id);
     return match ?? page;
@@ -1472,62 +1474,390 @@ class YtMusicApi {
 
   /// Browses one artist id and returns whatever it holds, or `null` when the id
   /// is not an artist page at all.
+  ///
+  /// Section titles are localised ("Top songs" vs "Lagu teratas"), so shelves
+  /// are read by position and payload shape, never by name.
   Future<ArtistPage?> _artistPage(String id) async {
     final body = await _browseCached(id);
-    final header = _header(body);
-    if (header.title.isEmpty) return null;
+    final header =
+        _firstNode(body, 'musicImmersiveHeaderRenderer') ??
+        _firstNode(body, 'musicResponsiveHeaderRenderer');
+    if (header == null) return null;
 
-    final albums = <String, Collection>{};
-    final singles = <String, Collection>{};
+    final name = _text(header['title']);
+    if (name.isEmpty) return null;
 
-    for (final shelf in _shelves(body)) {
-      final label = shelf.title.toLowerCase();
-      final isAlbums = label.contains('album');
-      final isSingles = label.contains('single') || label.contains('ep');
-      if (!isAlbums && !isSingles) continue;
+    var bio = _cleanBio(_text(header['description']));
+    var viewsText = '';
+    final sections = <ArtistSection>[];
 
-      final target = isAlbums ? albums : singles;
-      for (final item in shelf.items) {
-        final node = item['musicTwoRowItemRenderer'];
-        if (node is! Map) continue;
-        final browseId = _browseId(node, 'MPRE');
-        if (browseId == null) continue;
-        target.putIfAbsent(
-          browseId,
-          () => Collection(
-            id: browseId,
-            title: _text(node['title']),
-            subtitle: _text(node['subtitle']),
-            imageUrl: _thumb(node) ?? '',
-            kind: CollectionKind.album,
-          ),
+    final entries = _sectionEntries(body);
+    if (entries == null) {
+      // Defensive: a few artist ids come back with a bare shelf list instead of
+      // the usual tabbed section list.
+      for (final shelf in _shelves(body)) {
+        if (shelf.items.isEmpty) continue;
+        final collections = _twoRowCollections(shelf.items);
+        if (collections.isEmpty) continue;
+        sections.add(
+          ArtistSection(title: shelf.title, collections: collections),
         );
+      }
+    } else {
+      for (final entry in entries) {
+        final shelf = entry['musicShelfRenderer'];
+        if (shelf is Map) {
+          final songs = _songsFromRows(
+            _renderers(
+              _mapsOf(shelf['contents']),
+              'musicResponsiveListItemRenderer',
+            ),
+            artistFallback: name,
+          );
+          if (songs.isEmpty) continue;
+          final seeAll = _seeAllOf(shelf['bottomEndpoint']);
+          sections.add(
+            ArtistSection(
+              title: _text(shelf['title']),
+              songs: songs,
+              seeAllId: seeAll.id,
+              seeAllParams: seeAll.params,
+            ),
+          );
+          continue;
+        }
+
+        final carousel = entry['musicCarouselShelfRenderer'];
+        if (carousel is Map) {
+          final section = _carouselSection(
+            Map<String, dynamic>.from(carousel),
+            name,
+          );
+          if (section != null) sections.add(section);
+          continue;
+        }
+
+        final about = entry['musicDescriptionShelfRenderer'];
+        if (about is Map) {
+          viewsText = _text(about['subheader']);
+          if (bio.isEmpty) bio = _cleanBio(_text(about['description']));
+        }
       }
     }
 
-    List<Song> topSongs;
-    try {
-      topSongs = await searchSongs(header.title, limit: 10);
-    } catch (_) {
-      topSongs = const [];
-    }
-
+    // The hero thumbnail is a 16:9 crop; the `-p` flag pads it back into a
+    // square, which is what the circular avatar needs.
+    final raw = _rawThumb(header['thumbnail'] ?? header);
     return ArtistPage(
       artist: Artist(
         id: id,
-        name: header.title,
-        imageUrl: header.image,
-        subtitle: header.meta,
+        name: name,
+        imageUrl: raw == null ? '' : _rendition(raw, '=w544-h544-p'),
+        bannerUrl: raw == null ? '' : _rendition(raw, '=w1920-h1080-l90-rj'),
+        subscriberText: _subscriberText(header),
+        monthlyListeners: _text(header['monthlyListenerCount']),
       ),
-      bio: header.description,
-      topSongs: topSongs,
-      albums: albums.values.toList(),
-      singles: singles.values.toList(),
+      bio: bio,
+      viewsText: viewsText,
+      sections: sections,
+      radioPlaylistId: _radioPlaylist(header),
     );
   }
 
+  /// The first map found under [key] anywhere in the payload. Sections sit at a
+  /// fixed path, but headers, endpoints and thumbnails do not, so they are
+  /// looked up by renderer name instead of by position.
+  static Map<String, dynamic>? _firstNode(Object? body, String key) {
+    for (final node in _walk(body)) {
+      final value = node[key];
+      if (value is Map) return Map<String, dynamic>.from(value);
+    }
+    return null;
+  }
+
+  static List<Map<String, dynamic>> _mapsOf(Object? node) {
+    if (node is! List) return const <Map<String, dynamic>>[];
+    return node
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// Keeps the items that actually wrap [key], dropping the separators and
+  /// continuation stubs that sit in the same list.
+  static List<Map<String, dynamic>> _renderers(
+    List<Map<String, dynamic>> items,
+    String key,
+  ) {
+    final out = <Map<String, dynamic>>[];
+    for (final item in items) {
+      final value = item[key];
+      if (value is Map) out.add(Map<String, dynamic>.from(value));
+    }
+    return out;
+  }
+
+  /// The artist page's section list, or `null` when the payload carries its
+  /// shelves somewhere else (older ids ship a bare shelf array).
+  static List<Map<String, dynamic>>? _sectionEntries(Object? body) {
+    final column = _firstNode(body, 'singleColumnBrowseResultsRenderer');
+    if (column == null) return null;
+    final tabs = column['tabs'];
+    if (tabs is! List || tabs.isEmpty) return null;
+    final tab = tabs.first;
+    if (tab is! Map) return null;
+    final renderer = tab['tabRenderer'];
+    if (renderer is! Map) return null;
+    final content = renderer['content'];
+    if (content is! Map) return null;
+    final list = content['sectionListRenderer'];
+    if (list is! Map) return null;
+    final entries = _mapsOf(list['contents']);
+    return entries.isEmpty ? null : entries;
+  }
+
+  /// Reads a "Show all" endpoint, keeping only the routes Aria can follow: a
+  /// discography grid or a playlist. Artist channels advertise the same button
+  /// with a `params` blob that no client endpoint accepts, so they are dropped
+  /// rather than followed into an empty page.
+  static ({String id, String params}) _seeAllOf(Object? endpoint) {
+    const none = (id: '', params: '');
+    if (endpoint is! Map) return none;
+    for (final node in _walk(endpoint)) {
+      final browse = node['browseEndpoint'];
+      if (browse is! Map) continue;
+      final id = browse['browseId'];
+      if (id is! String || id.isEmpty) continue;
+
+      var pageType = '';
+      final configs = browse['browseEndpointContextSupportedConfigs'];
+      if (configs is Map) {
+        final music = configs['browseEndpointContextMusicConfig'];
+        if (music is Map && music['pageType'] is String) {
+          pageType = music['pageType'] as String;
+        }
+      }
+      if (pageType != 'MUSIC_PAGE_TYPE_ARTIST_DISCOGRAPHY' &&
+          pageType != 'MUSIC_PAGE_TYPE_PLAYLIST') {
+        return none;
+      }
+      final params = browse['params'];
+      return (id: id, params: params is String ? params : '');
+    }
+    return none;
+  }
+
+  /// Turns one carousel into a shelf of whichever single kind it holds. A
+  /// carousel never mixes kinds, so the first recognisable item decides the
+  /// shape of the whole shelf.
+  static ArtistSection? _carouselSection(
+    Map<String, dynamic> carousel,
+    String artistName,
+  ) {
+    final contents = _mapsOf(carousel['contents']);
+    if (contents.isEmpty) return null;
+
+    var title = '';
+    Object? moreContent;
+    final header = carousel['header'];
+    if (header is Map) {
+      final basic = header['musicCarouselShelfBasicHeaderRenderer'];
+      if (basic is Map) {
+        title = _text(basic['title']);
+        moreContent = basic['moreContentButton'];
+      } else {
+        title = _text(header['title']);
+      }
+    }
+    final seeAll = _seeAllOf(moreContent);
+
+    final videos = <Song>[];
+    final artists = <Artist>[];
+    final collectionItems = <Map<String, dynamic>>[];
+
+    for (final item in contents) {
+      final node = item['musicTwoRowItemRenderer'];
+      if (node is! Map) continue;
+      final itemTitle = _text(node['title']).trim();
+      if (itemTitle.isEmpty) continue;
+
+      final watch = _firstNode(node['navigationEndpoint'], 'watchEndpoint');
+      final videoId = watch == null ? null : watch['videoId'];
+      if (videoId is String && videoId.isNotEmpty) {
+        videos.add(
+          Song(
+            id: videoId,
+            title: itemTitle,
+            artist: artistName,
+            album: '',
+            imageUrl: _thumb(node) ?? _fallbackArt(videoId),
+            duration: Duration.zero,
+            artistId: _browseId(node, 'UC') ?? '',
+          ),
+        );
+        continue;
+      }
+
+      final browse = _firstNode(node['navigationEndpoint'], 'browseEndpoint');
+      final browseId = browse == null ? null : browse['browseId'];
+      if (browseId is! String || browseId.isEmpty) continue;
+
+      if (browseId.startsWith('UC')) {
+        final raw = _rawThumb(node['thumbnailRenderer'] ?? node);
+        artists.add(
+          Artist(
+            id: browseId,
+            name: itemTitle,
+            imageUrl: raw == null ? '' : _rendition(raw, '=w544-h544-p'),
+            subtitle: _text(node['subtitle']),
+          ),
+        );
+        continue;
+      }
+
+      collectionItems.add(item);
+    }
+
+    final collections = _twoRowCollections(collectionItems);
+    if (videos.isEmpty && artists.isEmpty && collections.isEmpty) return null;
+    return ArtistSection(
+      title: title,
+      collections: collections,
+      videos: videos,
+      artists: artists,
+      seeAllId: seeAll.id,
+      seeAllParams: seeAll.params,
+    );
+  }
+
+  /// The largest thumbnail behind [node], left exactly as the API wrote it.
+  ///
+  /// [upgradeArt] guesses a square box, which is wrong for the 16:9 hero crop,
+  /// so callers that need a specific shape use [_rendition] on this instead.
+  static String? _rawThumb(Object? node) {
+    for (final n in _walk(node)) {
+      final thumbs = n['thumbnails'];
+      if (thumbs is! List || thumbs.isEmpty) continue;
+      final last = thumbs.last;
+      if (last is! Map) continue;
+      final url = last['url'];
+      if (url is String && url.isNotEmpty) return url;
+    }
+    return null;
+  }
+
+  /// Replaces the rendition token on a Google-hosted image URL.
+  ///
+  /// The yt3 CDN serves whatever box is asked for: `-l90-rj` scales the source
+  /// to fit that box, while `-p` pads it out to the exact size, which is the
+  /// only way to get a true square out of a 16:9 crop.
+  static String _rendition(String url, String suffix) {
+    if (url.isEmpty) return url;
+    if (!url.contains('googleusercontent.com/') && !url.contains('yt3.')) {
+      return url;
+    }
+    final eq = url.lastIndexOf('=');
+    if (eq > 0) {
+      final tail = url.substring(eq + 1);
+      if (!tail.contains('/') && !tail.contains('?')) {
+        return '${url.substring(0, eq)}$suffix';
+      }
+    }
+    return url;
+  }
+
+  /// Subscriber count is localised text ("63,5 jt subscriber"), so it is kept
+  /// as a string. The long form names the unit, the short one is a bare count.
+  static String _subscriberText(Map header) {
+    final button = header['subscriptionButton'];
+    if (button is Map) {
+      final renderer = button['subscribeButtonRenderer'];
+      if (renderer is Map) {
+        final long = _text(renderer['longSubscriberCountText']);
+        if (long.isNotEmpty) return long;
+        final short = _text(renderer['subscriberCountText']);
+        if (short.isNotEmpty) return short;
+      }
+    }
+    return _subscribers(header);
+  }
+
+  /// `RDEM…` playlist behind the "Mix" button.
+  ///
+  /// Some channels expose the radio as `watchPlaylistEndpoint`, others as a
+  /// `watchEndpoint` carrying a `playlistId`; both name the same mix.
+  static String _radioPlaylist(Map header) {
+    final button = header['startRadioButton'];
+    if (button is! Map) return '';
+    for (final node in _walk(button)) {
+      for (final key in const ['watchPlaylistEndpoint', 'watchEndpoint']) {
+        final endpoint = node[key];
+        if (endpoint is! Map) continue;
+        final id = endpoint['playlistId'];
+        if (id is String && id.isNotEmpty) return id;
+      }
+    }
+    return '';
+  }
+
+  /// Items of the page's release grid. Discography pages list every album,
+  /// single and EP in one `gridRenderer` rather than in rows.
+  static List<Map<String, dynamic>> _gridItems(Object? body) {
+    final grid = _firstNode(body, 'gridRenderer');
+    if (grid == null) return const <Map<String, dynamic>>[];
+    return _mapsOf(grid['items']);
+  }
+
+  /// Artist bios end with a Wikipedia credit and a bare promo link, both of
+  /// which read as garbage inside a paragraph. The credit can sit in its own
+  /// run or inside the body text, so it is cut textually.
+  static String _cleanBio(String text) {
+    var value = text.trim();
+    for (final marker in const ['Dari Wikipedia', 'From Wikipedia']) {
+      final at = value.indexOf(marker);
+      if (at > 0) {
+        value = value.substring(0, at);
+        break;
+      }
+    }
+
+    final lines = value.split('\n');
+    while (lines.isNotEmpty) {
+      final last = lines.last.trim();
+      if (last.isEmpty) {
+        lines.removeLast();
+        continue;
+      }
+      // A line with no spaces but a dot is a bare host name ("Taylor.lnk.to").
+      if (last.contains(' ') || !last.contains('.')) break;
+      lines.removeLast();
+    }
+    return lines.join('\n').trim();
+  }
+
+  /// Grid behind a shelf's "See all". The discography page (`MPADU…`) lists
+  /// every release in one grid; passing the shelf's own params narrows it to
+  /// albums or to singles and EPs.
+  Future<List<Collection>> getArtistShelf(
+    String browseId, {
+    String params = '',
+  }) async {
+    final body = params.isEmpty
+        ? await _browse(browseId)
+        : await _mix('browse', {'browseId': browseId, 'params': params});
+    return _twoRowCollections(_gridItems(body));
+  }
+
+  /// Artist radio. The page ships an `RDEM…` playlist that the `next` endpoint
+  /// expands into a themed queue.
+  Future<List<Song>> artistRadio(String playlistId, {int limit = 50}) async {
+    if (playlistId.isEmpty) return const [];
+    final body = await _mix('next', {'playlistId': playlistId});
+    return _songsFromPanels(body).take(limit).toList();
+  }
+
   /// Searches for an artist with the same name and returns its page when that
-  /// page actually holds albums, singles or a bio.
+  /// page actually holds shelves or a bio.
   Future<ArtistPage?> _realArtistFor(
     String name, {
     required String exclude,
@@ -1539,13 +1869,7 @@ class YtMusicApi {
         if (artist.id == exclude) continue;
         if (artist.name.trim().toLowerCase() != wanted) continue;
         final page = await _artistPage(artist.id);
-        if (page == null) continue;
-        if (page.albums.isEmpty &&
-            page.singles.isEmpty &&
-            page.bio.isEmpty &&
-            page.topSongs.isEmpty) {
-          continue;
-        }
+        if (page == null || page.isEmpty) continue;
         return page;
       }
     } catch (_) {
@@ -2289,8 +2613,13 @@ class YtMusicApi {
 
   static bool _isNoise(String value) {
     final lower = value.toLowerCase();
+    // Play and view counts are localised ("898M plays", "898 jt pemutaran",
+    // "5,6 jt x ditonton") and must never be mistaken for an artist or album
+    // name. Matching the unit word survives the number formatting.
     return lower.endsWith(' plays') ||
         lower.endsWith(' views') ||
+        lower.contains('pemutaran') ||
+        lower.contains('ditonton') ||
         lower == 'explicit' ||
         lower == 'e' ||
         lower == 'video' ||
@@ -2563,6 +2892,9 @@ class YtMusicApi {
         'musicEditablePlaylistDetailHeaderRenderer',
         'musicImmersiveHeaderRenderer',
         'musicVisualHeaderRenderer',
+        // Discography pages (`MPADU…`) carry a title-only header, and without
+        // this case their "See all" page renders with no title at all.
+        'musicHeaderRenderer',
       ]) {
         final header = node[key];
         if (header is! Map) continue;

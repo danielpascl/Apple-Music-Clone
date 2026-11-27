@@ -177,6 +177,7 @@ class CollectionCard extends StatelessWidget {
     CollectionKind.chart => 'Chart',
     CollectionKind.station => 'Station',
     CollectionKind.playlist => 'Playlist',
+    CollectionKind.video => 'Video',
   };
 }
 

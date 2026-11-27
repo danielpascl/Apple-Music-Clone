@@ -1,6 +1,6 @@
 import 'song.dart';
 
-enum CollectionKind { album, playlist, chart, station }
+enum CollectionKind { album, playlist, chart, station, video }
 
 class Collection {
   const Collection({

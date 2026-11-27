@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **418/418 passing**, debug APK builds.
+Last verified: analyze clean, `flutter test` **419/419 passing**, debug APK builds.
 
 ## Portable SSD setup
 
@@ -421,6 +421,54 @@ children. `LibraryStore.imports` is the honest source for the Playlists node.
 
 **Not yet proven on a device:** Auto discovery from `automotive_app_desc.xml` alone;
 widget render/refresh; equalizer behaviour through the new session.
+
+## Pillar 7 — Rich artist page (SimpMusic parity)
+
+The artist page was a name, an avatar and two name-matched shelves. It is now the
+full SimpMusic layout, rebuilt from the real payload instead of guessed at.
+
+- `lib/models/artist.dart` — `Artist` gained `bannerUrl`, `subscriberText`,
+  `monthlyListeners`; `ArtistPage` is now `artist, bio, viewsText, sections,
+  radioPlaylistId` with `topSongs`, `topSongsSection`, `playableSongs` (songs and
+  videos deduped in shelf order) and `isEmpty`. `ArtistSection` holds
+  `title, collections, songs, videos, artists, seeAllId, seeAllParams`.
+- `lib/services/yt_music_api.dart` — `_artistPage` walks
+  `sectionListRenderer.contents` in order and dispatches on renderer shape, so
+  **localised titles are never matched** (`Top songs`/`Lagu teratas` both work).
+  Twelve helpers sit beside it; `getArtistShelf` follows a discography "See all"
+  (it needs `params`, so it uses `_mix('browse', …)`, not `_browse`), and
+  `artistRadio` expands the header's `RDEM…` mix.
+- `lib/ui/screens/artist_screen.dart` — full rewrite: 16:9 hero banner with a
+  four-stop scrim, name, `subscribers · monthly listeners`, circular shuffle and
+  Mix buttons around a pill Play, then one widget per section (track rows, a
+  16:9 video rail, collection shelves, related artists) and the bio.
+- `lib/ui/screens/shelf_grid_screen.dart` — new 2-column grid for discography
+  "See all"; loader-based so the grid stays scrollable while it fetches.
+- `CollectionKind.video` added, with cases in `shelves.dart` and
+  `collection_screen.dart`; `getCollection` routes it to `getPlaylist`.
+- `nav.dart` — `openArtist(context, artist)`; the search shelf now pushes a real
+  artist page instead of re-running a text search.
+
+### Artist-page gotchas
+
+- The hero thumbnail is a **16:9 crop**, so `upgradeArt`'s square guess is wrong
+  for it. Use `_rendition`: banner `=w1920-h1080-l90-rj`, avatar `=w544-h544-p`.
+  Only the `-p` flag pad-extends a 16:9 source into a true square.
+- `monthlyListenerCount` and the subscriber text are **localised display strings**
+  (`416 jt audiens bulanan`). Keep them as strings; never parse them to numbers.
+- `startRadioButton` ships either `watchPlaylistEndpoint` **or** `watchEndpoint`
+  with a `playlistId` depending on the channel — `_radioPlaylist` accepts both,
+  otherwise the Mix button silently does nothing.
+- Albums and Singles are told apart by the **params bytes** (byte 7 is `01` vs
+  `02`), not by title. The Albums carousel can also ship **no** `moreContentButton`
+  at all, which is normal, not a parse failure.
+- A channel's `moreContentButton` can point at `MUSIC_PAGE_TYPE_ARTIST` with a
+  huge params blob that no page accepts. Only `ARTIST_DISCOGRAPHY` and `PLAYLIST`
+  targets are turned into "See all" links.
+- The discography page returns a `gridRenderer`, not rows, so `_rows()` finds
+  nothing there — `getArtistShelf` uses `_gridItems`.
+- `home_screen.dart`'s Top Artists list is `List<String>` names from
+  `TasteProfile`, so it has no ids and still routes through `SearchRouter`.
 
 ## Test-writing gotchas hit during this work
 
