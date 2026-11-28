@@ -228,4 +228,54 @@ void main() {
     await second;
     expect(player.queue.map((s) => s.id), ['d', 'e', 'fresh']);
   });
+
+  test('re-tapping the same row still fills the mix past the seeds', () async {
+    // The seed queue is equal to the live order on a re-tap, so playSong takes
+    // its "just seek" shortcut and never bumps _mixToken. The radio must still
+    // be fetched, otherwise the listener is stuck looping three songs.
+    var nextCalls = 0;
+    player = PlayerController(
+      api: YtMusicApi(
+        client: MockClient((req) {
+          if (req.url.path.endsWith('/next')) {
+            nextCalls++;
+            return Future.value(_radioResponse(['r1', 'r2']));
+          }
+          return Future.value(http.Response('{}', 200));
+        }),
+      ),
+    );
+
+    await player.playMix(list[1], source: list);
+    expect(player.queue.map((s) => s.id), ['b', 'c', 'd', 'r1', 'r2']);
+
+    await player.playMix(list[1], source: list);
+    expect(nextCalls, 2, reason: 'a fresh tap must request the radio again');
+    expect(player.current?.id, 'b');
+    expect(
+      player.queue.map((s) => s.id),
+      ['b', 'c', 'd', 'r1', 'r2'],
+      reason: 'the existing radio must not be duplicated',
+    );
+  });
+
+  test('a radio containing only seeds falls back to the source tail', () async {
+    player = PlayerController(
+      api: YtMusicApi(
+        client: MockClient((req) {
+          if (req.url.path.endsWith('/next')) {
+            return Future.value(_radioResponse(['b', 'c', 'd']));
+          }
+          return Future.value(http.Response('{}', 200));
+        }),
+      ),
+    );
+
+    await player.playMix(list[1], source: list);
+    expect(
+      player.queue.map((s) => s.id),
+      ['b', 'c', 'd', 'e'],
+      reason: 'a seed-only radio must not leave a three-song loop',
+    );
+  });
 }

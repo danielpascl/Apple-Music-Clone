@@ -386,7 +386,14 @@ class AriaAudioHandler extends BaseAudioHandler with SeekHandler {
     if (controller == null) return;
     final song = _known[mediaId] ?? await _findSong(mediaId);
     if (song == null) return;
-    await controller.playSong(song);
+
+    // Some clients replay a notification item on resume. Passing the live
+    // order lets playSong jump to that row instead of collapsing a radio mix
+    // into a single song. Unknown ids still start a fresh one-item queue.
+    final live = controller.order;
+    final queue =
+        live.any((s) => s.id == song.id) ? live : null;
+    await controller.playSong(song, queue: queue);
   }
 
   @override

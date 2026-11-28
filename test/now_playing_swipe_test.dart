@@ -1,6 +1,15 @@
+import 'package:aria/models/song.dart';
+import 'package:aria/services/app_settings.dart';
+import 'package:aria/services/library_store.dart';
+import 'package:aria/services/player_controller.dart';
+import 'package:aria/services/yt_music_api.dart';
 import 'package:aria/ui/screens/now_playing.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('swipeAxisFor', () {
@@ -83,6 +92,62 @@ void main() {
         resolveSkip(velocity: -40, distance: -20, width: 400),
         SwipeSkip.none,
       );
+    });
+  });
+
+  group('dismiss gesture', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    testWidgets('a downward swipe minimises without skipping the song', (
+      tester,
+    ) async {
+      final songs = [
+        for (var i = 0; i < 3; i++)
+          Song(
+            id: '$i',
+            title: 'Song $i',
+            artist: 'Artist',
+            album: 'Album',
+            imageUrl: '',
+            duration: const Duration(seconds: 180),
+          ),
+      ];
+      final player = PlayerController(
+        api: YtMusicApi(
+          client: MockClient((_) async => http.Response('{}', 200)),
+        ),
+      );
+      addTearDown(player.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<PlayerController>.value(value: player),
+            ChangeNotifierProvider<LibraryStore>(
+              create: (_) => LibraryStore(),
+            ),
+            ChangeNotifierProvider<AppSettings>(create: (_) => AppSettings()),
+          ],
+          child: const CupertinoApp(home: NowPlayingScreen()),
+        ),
+      );
+      await player.playSong(songs.first, queue: songs);
+      await tester.pumpAndSettle();
+      expect(player.current?.id, '0');
+
+      // A mostly-vertical drag with enough horizontal movement to win the
+      // horizontal arena: the dismiss must consume it, not resolve a skip.
+      final centre = tester.getCenter(find.byType(NowPlayingScreen));
+      final start = centre - const Offset(0, 40);
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(const Offset(24, 60));
+      await tester.pump();
+      await gesture.moveBy(const Offset(6, 60));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(player.current?.id, '0');
     });
   });
 }

@@ -598,6 +598,54 @@ app before this; any future report is now diagnosable from the screen.
   `HttpOverrides.global = null` in `setUpAll`; the test framework otherwise
   installs a stub that answers every request with HTTP 400.
 
+## Pillar 10 — seed-loop and swipe-dismiss fixes (2026-11-28)
+
+Two listener reports, both reproduced in code and fixed:
+
+1. **Tapping a search result looped three songs.** `mixSeeds` builds the tapped
+   song + two successors. On a re-tap (or when that run was already the live
+   queue) `playSong` took its `hasSameSongOrder` shortcut, which deliberately
+   leaves `_mixToken` alone. `playMix` used that unchanged token as "nothing to
+   extend" and returned, so the radio fill never ran. With `RepeatMode.all`
+   just_audio then looped the three seeds natively — exactly the symptom.
+   - `playMix` no longer compares `_mixToken` around `playSong`. It tracks an
+     in-flight fill per song in `_mixPending` instead: one request per live mix,
+     regardless of how many times the row is tapped.
+   - `_extendMix` now falls back to the rest of `source` when the radio comes
+     back containing only seed songs. Previously `mergeMix(seeds, fill)` could
+     be all seeds, so the dedupe in `_appendMix` dropped everything.
+   - `AriaAudioHandler.playFromMediaId` passes the live order to `playSong` when
+     the id is already queued. An OS replay of a notification item on resume
+     used to collapse a whole radio mix into one song.
+   - Probed the live `next` endpoint: HTTP 200, 50 genuine radio panels for a
+     real video id, so the API/parser were never at fault.
+   - `play_mix_test.dart`: re-tap still fetches radio + no duplication;
+     seed-only radio falls back to the source tail.
+
+2. **Swiping down / minimising changed the song.** `Listener` (raw pointers for
+   dismiss) and `GestureDetector.onHorizontalDrag*` saw the same pointer. A
+   mostly-vertical swipe had enough residual `dx` to win the horizontal arena,
+   and `_onHorizontalDragEnd` never checked the axis. `_travel` also survived
+   pointer-up when no drag-end arrived.
+   - `_onHorizontalDragStart/Update/End` all refuse a pointer whose raw axis
+     locked to `Axis.vertical`.
+   - `_travel` is reset on pointer-up/cancel, on vertical move, and on dismiss.
+   - `now_playing_swipe_test.dart`: widget-level drag with dominant `dy` and a
+     small `dx` keeps the current song.
+
+`flutter analyze --no-pub`: clean. Full suite: **461/461**. Both APKs rebuilt.
+
+### Pillar 10 gotchas
+
+- `playSong`'s same-order shortcut is a *transport* optimisation, not a signal
+  that a mix is complete. Never use `_mixToken` stability to decide whether a
+  radio fill is needed.
+- A live radio response is not guaranteed to contain anything new. Dedupe in
+  `_appendMix` can erase the whole fill; always check the merged tail.
+- Raw-pointer axis state and gesture-recogniser state must agree. Clear the
+  horizontal travel on every exit path of a vertical dismiss, including the
+  case where the drag recogniser never fires an end event.
+
 ## Test-writing gotchas hit during this work
 
 - `find.byType` must match the **exact generic**: `showAriaDialog<bool>` produces

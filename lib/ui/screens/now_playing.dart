@@ -198,6 +198,13 @@ class _PlayerViewState extends State<_PlayerView>
   void _onPointerMove(PointerMoveEvent event) {
     final start = _downAt;
     if (start == null || _popped) return;
+    // A vertical dismiss owns this pointer. Clearing the horizontal travel
+    // here means the drag recogniser cannot resolve a leftover flick into a
+    // skip when the page is being minimised.
+    if (_axis == Axis.vertical) {
+      _travel = 0;
+      return;
+    }
 
     // The moment the body starts scrolling, the gesture belongs to the scroll
     // view — abandon it rather than fight for the same drag.
@@ -220,6 +227,7 @@ class _PlayerViewState extends State<_PlayerView>
     _drag.value = delta.dy;
     if (delta.dy >= _dismissDistance) {
       _popped = true;
+      _travel = 0;
       // Hand the rest of the motion to the route's own dismiss transition.
       _drag.value = 0;
       Navigator.of(context).maybePop();
@@ -237,18 +245,27 @@ class _PlayerViewState extends State<_PlayerView>
 
   void _onPointerEnd(PointerEvent event) {
     _downAt = null;
+    _travel = 0;
     _settle();
   }
 
   void _onHorizontalDragStart(DragStartDetails details) {
+    // A mostly-vertical swipe can still win the horizontal arena for a few
+    // pixels. Refuse it outright once the raw pointer locked a vertical axis.
+    if (_axis == Axis.vertical) return;
     _travel = 0;
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    if (_axis == Axis.vertical) return;
     _travel += details.delta.dx;
   }
 
   void _onHorizontalDragEnd(DragEndDetails details) {
+    if (_axis == Axis.vertical) {
+      _travel = 0;
+      return;
+    }
     final width = MediaQuery.sizeOf(context).width;
     final skip = resolveSkip(
       velocity: details.primaryVelocity ?? 0,

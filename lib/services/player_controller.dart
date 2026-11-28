@@ -115,6 +115,7 @@ class PlayerController extends ChangeNotifier {
   bool _disposed = false;
   int _loadToken = 0;
   int _mixToken = 0;
+  final _mixPending = <String>{};
   bool _completed = false;
   String? _error;
   bool _shuffle = false;
@@ -375,15 +376,21 @@ class PlayerController extends ChangeNotifier {
     // error, and a player showing a track that never began. The queue is
     // extended afterwards instead, so a slow or unreachable radio can delay
     // the tail of the mix but never the first note.
-    final before = _mixToken;
     await playSong(song, queue: seeds, label: label, shuffle: shuffle);
 
-    // playSong may have just jumped to a row in a queue that was already live
-    // rather than building a new one; there is nothing to extend in that case.
-    if (_disposed || shuffle || _mixToken == before) return;
+    // A re-tap can hit playSong's "already the live queue" shortcut, which
+    // deliberately leaves _mixToken alone. That used to skip the extension and
+    // strand the listener on the three seeds. Fetch the radio once per live
+    // mix instead: a mix token marks an in-flight fill, so a second tap while
+    // one is running does not start a duplicate request.
+    if (_disposed || shuffle || !_mixPending.add(song.id)) return;
 
     final token = _mixToken;
-    await _extendMix(song: song, seeds: seeds, source: source, token: token);
+    try {
+      await _extendMix(song: song, seeds: seeds, source: source, token: token);
+    } finally {
+      _mixPending.remove(song.id);
+    }
   }
 
   /// Fills the queue behind [seeds] with [song]'s radio, or with the rest of
@@ -415,7 +422,18 @@ class PlayerController extends ChangeNotifier {
       fill = source.sublist(min(at + seeds.length, source.length));
     }
 
-    await _appendMix(mergeMix(seeds, fill).sublist(seeds.length));
+    var extra = mergeMix(seeds, fill).sublist(seeds.length);
+    if (extra.isEmpty) {
+      // Some tracks return a "radio" made entirely of the seed songs. That
+      // still leaves a three-song loop, so fall back to the rest of the list
+      // the listener was looking at.
+      final at = source.indexWhere((s) => s.id == song.id);
+      if (at >= 0) {
+        extra = mergeMix(seeds, source.sublist(min(at + seeds.length, source.length)))
+            .sublist(seeds.length);
+      }
+    }
+    await _appendMix(extra);
   }
 
   /// Appends [extra] to the live queue without disturbing what is playing.
