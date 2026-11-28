@@ -56,7 +56,7 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
-  testWidgets('Retry re-attempts the track', (tester) async {
+  testWidgets('Retry keeps the queue the tap built', (tester) async {
     var playerCalls = 0;
     player = PlayerController(
       api: YtMusicApi(
@@ -67,8 +67,20 @@ void main() {
       ),
     );
 
+    const queue = [
+      _song,
+      Song(
+        id: 'next',
+        title: 'Next',
+        artist: 'Arijit Singh',
+        album: 'Aashiqui 2',
+        imageUrl: '',
+        duration: Duration(seconds: 200),
+      ),
+    ];
+
     await tester.pumpWidget(_harness(player));
-    await player.playSong(_song);
+    await player.playSong(_song, queue: queue);
     await tester.pumpAndSettle();
 
     final before = playerCalls;
@@ -81,6 +93,11 @@ void main() {
       playerCalls,
       greaterThan(before),
       reason: 'Retry must actually re-resolve the stream',
+    );
+    expect(
+      player.queue.map((s) => s.id),
+      ['abc', 'next'],
+      reason: 'retrying one track must not throw away the rest of the mix',
     );
   });
 }
