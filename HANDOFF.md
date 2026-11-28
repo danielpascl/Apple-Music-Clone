@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **454/454 passing**, debug and release APKs build.
+Last verified: analyze clean, `flutter test` **458/458 passing**, debug and release APKs build.
 
 ## Portable SSD setup
 
@@ -63,6 +63,7 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 6 | Native — home-screen widget + Android Auto | ✅ done (Batch 6, Cast deferred) |
 | 7 | Rich artist page (SimpMusic parity) | ✅ done |
 | 8 | Four UX revisions — search history, back handling, mix ordering, screen-off audio | ✅ done |
+| 9 | Playback regression — blocking radio call in `playMix` | ✅ done |
 
 Video playback + subtitles (Batch 4) is an extra pillar that came out of the
 discovery half of Batch 3; see its own section below.
@@ -536,6 +537,66 @@ configure `AudioSession` explicitly with `AudioSessionConfiguration.music()`
   (`hasSameSongOrder`), so `playMix` delegating to it is free on a repeat tap.
 - `PlayerController` is a plain `ChangeNotifier`, not a `State` — `playMix`
   awaits a network call, so its guard is a `_disposed` flag, not `mounted`.
+
+## Pillar 9 — The "music will not play at all" regression
+
+Reported right after Pillar 8: several attempts, nothing played. Not a network
+problem, not a resolver problem, not a manifest problem.
+
+**Root cause.** Pillar 8's `playMix` fetched the radio *before* playing:
+
+```dart
+final radio = await _api.songRadio(song.id, limit: 40);  // 20 s timeout
+...
+await playSong(song, queue: queue, ...);
+```
+
+`_loading` was never set during that await, so the transport button showed a
+play icon rather than a spinner, `error` was still `null`, and `now_playing.dart`
+read `error` nowhere at all. `search_screen.dart:_playSong` calls
+`openNowPlaying(context)` synchronously right after `playMix`, so the listener
+landed on a full-screen player showing the tapped track with no spinner, no
+message, and no audio — for up to 20 seconds, or indefinitely on a stalled
+connection. Repeat taps looked equally dead. Live radio measured ~1 s, which is
+why it usually worked and occasionally appeared to do nothing.
+
+**Fix.** `playMix` now calls `playSong` first and extends the queue afterwards:
+
+- `await playSong(song, queue: seeds, ...)` — the tapped track starts immediately.
+- `_extendMix(...)` then fetches the radio in a `try/catch` and appends behind
+  the seeds. A slow or dead radio can delay the *tail* of the mix, never the
+  first note.
+- `_appendMix(...)` dedupes against `_queue`, appends to `_queue`/`_order`, and
+  pushes the new sources onto the `ConcatenatingAudioSource`.
+
+**`_mixToken`.** Mirrors the existing `_loadToken` guard. `_load` and
+`playCollection` bump it; `_extendMix` captures it and bails when it changed, so
+a late radio response can never append stale neighbours to a queue the listener
+has already moved on from. `playMix` also compares the token around its
+`playSong` call, because `playSong` short-circuits to a plain seek when the list
+is already the live queue — in that case there is nothing new to extend.
+
+**Visible errors.** `now_playing.dart` renders `player.error` as `_ErrorNotice`
+under the scrubber, with a **Retry** that calls `clearError()` then
+`playSong(current)`. Playback failures were silent for the entire life of the
+app before this; any future report is now diagnosable from the screen.
+
+### Pillar 9 gotchas
+
+- Never `await` a network call before the first `playSong`/`_load` on a tap
+  path. Anything the listener did not ask to wait for belongs *behind* playback.
+- `_appendMix` must mutate `_queue`/`_order` even when `_concat` is null. The
+  queue is the source of truth; the platform player is a consumer of it. An
+  early `return` on `_concat == null` silently dropped the whole tail of the mix
+  whenever the preceding load failed — caught by the new tests.
+- A `MockClient` that resolves instantly can never catch this class of bug.
+  `play_mix_test.dart` holds a `Completer` open and asserts the queue is already
+  populated 50 ms in.
+- `YtMusicApi.songRadio` swallows its own exceptions and returns an empty list,
+  so the offline fallback in `_extendMix` is reachable — it is not dead code.
+- To test against the *real* network under `flutter test`, set
+  `HttpOverrides.global = null` in `setUpAll`; the test framework otherwise
+  installs a stub that answers every request with HTTP 400.
 
 ## Test-writing gotchas hit during this work
 

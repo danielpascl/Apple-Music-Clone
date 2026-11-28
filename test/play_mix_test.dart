@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:aria/models/song.dart';
@@ -34,42 +35,42 @@ Map<String, dynamic> _panel(String id, String title) => {
 };
 
 /// A `next` response carrying [radioIds] as the song's radio queue.
-MockClient _radioClient(List<String> radioIds) => MockClient((req) async {
-  if (req.url.path.endsWith('/next')) {
-    return http.Response.bytes(
-      utf8.encode(
-        jsonEncode({
-          'contents': {
-            'singleColumnMusicWatchNextResultsRenderer': {
-              'tabbedRenderer': {
-                'watchNextTabbedResultsRenderer': {
-                  'tabs': [
-                    {
-                      'tabRenderer': {
+http.Response _radioResponse(List<String> radioIds) => http.Response.bytes(
+  utf8.encode(
+    jsonEncode({
+      'contents': {
+        'singleColumnMusicWatchNextResultsRenderer': {
+          'tabbedRenderer': {
+            'watchNextTabbedResultsRenderer': {
+              'tabs': [
+                {
+                  'tabRenderer': {
+                    'content': {
+                      'musicQueueRenderer': {
                         'content': {
-                          'musicQueueRenderer': {
-                            'content': {
-                              'playlistPanelRenderer': {
-                                'contents': [
-                                  for (final id in radioIds) _panel(id, 'R $id'),
-                                ],
-                              },
-                            },
+                          'playlistPanelRenderer': {
+                            'contents': [
+                              for (final id in radioIds) _panel(id, 'R $id'),
+                            ],
                           },
                         },
                       },
                     },
-                  ],
+                  },
                 },
-              },
+              ],
             },
           },
-        }),
-      ),
-      200,
-      headers: {'content-type': 'application/json'},
-    );
-  }
+        },
+      },
+    }),
+  ),
+  200,
+  headers: {'content-type': 'application/json'},
+);
+
+MockClient _radioClient(List<String> radioIds) => MockClient((req) async {
+  if (req.url.path.endsWith('/next')) return _radioResponse(radioIds);
   return http.Response('{}', 200);
 });
 
@@ -154,5 +155,77 @@ void main() {
     await player.playMix(list.first, source: list, label: 'Search: tulus');
 
     expect(player.sourceLabel, 'Search: tulus');
+  });
+
+  test('a radio call that never answers does not hold up playback', () async {
+    // The tap used to await the radio before playing anything, so a stalled
+    // request meant up to 20 s of a player showing a track that never started.
+    // This is the exact shape of "music will not play at all".
+    final stalled = Completer<http.Response>();
+    var nextCalls = 0;
+    player = PlayerController(
+      api: YtMusicApi(
+        client: MockClient((req) {
+          if (req.url.path.endsWith('/next')) {
+            nextCalls++;
+            return stalled.future;
+          }
+          return Future.value(http.Response('{}', 200));
+        }),
+      ),
+    );
+
+    // Deliberately not awaited: the call is expected to still be waiting on the
+    // radio while the tapped track is already queued and current.
+    final run = player.playMix(list[1], source: list);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(nextCalls, 1, reason: 'the radio should have been requested');
+    expect(player.current?.id, 'b', reason: 'the tapped track must be current');
+    expect(
+      player.queue.map((s) => s.id),
+      ['b', 'c', 'd'],
+      reason: 'the seeds play first, the radio only extends behind them',
+    );
+
+    stalled.complete(_radioResponse(['r1']));
+    await run;
+
+    expect(player.queue.map((s) => s.id), ['b', 'c', 'd', 'r1']);
+  });
+
+  test('a late radio never touches a queue the listener moved on from', () async {
+    // Tap "b", then tap "d" before "b"'s radio lands. The stale response must
+    // not append b's neighbours to d's queue.
+    final slow = <String, Completer<http.Response>>{};
+    player = PlayerController(
+      api: YtMusicApi(
+        client: MockClient((req) {
+          if (req.url.path.endsWith('/next')) {
+            final body = req.body;
+            final id = body.contains('b') ? 'b' : 'd';
+            return (slow[id] ??= Completer<http.Response>()).future;
+          }
+          return Future.value(http.Response('{}', 200));
+        }),
+      ),
+    );
+
+    final first = player.playMix(list[1], source: list);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    final second = player.playMix(list[3], source: list);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    slow['b']!.complete(_radioResponse(['stale']));
+    await first;
+    expect(
+      player.queue.map((s) => s.id),
+      isNot(contains('stale')),
+      reason: 'the first tap was superseded',
+    );
+
+    slow['d']!.complete(_radioResponse(['fresh']));
+    await second;
+    expect(player.queue.map((s) => s.id), ['d', 'e', 'fresh']);
   });
 }

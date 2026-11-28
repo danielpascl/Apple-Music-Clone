@@ -114,6 +114,7 @@ class PlayerController extends ChangeNotifier {
   bool _reordering = false;
   bool _disposed = false;
   int _loadToken = 0;
+  int _mixToken = 0;
   bool _completed = false;
   String? _error;
   bool _shuffle = false;
@@ -368,22 +369,86 @@ class PlayerController extends ChangeNotifier {
     bool shuffle = false,
   }) async {
     final seeds = mixSeeds(song, source);
-    var queue = seeds;
-    if (!shuffle) {
-      final radio = await _api.songRadio(song.id, limit: 40);
-      if (radio.isNotEmpty) {
-        queue = mergeMix(seeds, radio);
-      } else if (source.any((s) => s.id == song.id)) {
-        // The radio is unavailable, so continue down the visible list instead.
-        // Only meaningful when the song is actually in it.
-        queue = mergeMix(seeds, source.sublist(seeds.length));
+
+    // Start the tapped song first. The radio used to be awaited here, which
+    // held the tap hostage for up to the 20 s request timeout: no spinner, no
+    // error, and a player showing a track that never began. The queue is
+    // extended afterwards instead, so a slow or unreachable radio can delay
+    // the tail of the mix but never the first note.
+    final before = _mixToken;
+    await playSong(song, queue: seeds, label: label, shuffle: shuffle);
+
+    // playSong may have just jumped to a row in a queue that was already live
+    // rather than building a new one; there is nothing to extend in that case.
+    if (_disposed || shuffle || _mixToken == before) return;
+
+    final token = _mixToken;
+    await _extendMix(song: song, seeds: seeds, source: source, token: token);
+  }
+
+  /// Fills the queue behind [seeds] with [song]'s radio, or with the rest of
+  /// [source] when the radio comes back empty.
+  ///
+  /// [token] pins this fill to the load that started it: tapping another track
+  /// bumps [_mixToken], so a slow response cannot append stale neighbours to a
+  /// queue the listener has already moved on from.
+  Future<void> _extendMix({
+    required Song song,
+    required List<Song> seeds,
+    required List<Song> source,
+    required int token,
+  }) async {
+    var fill = const <Song>[];
+    try {
+      fill = await _api.songRadio(song.id, limit: 40);
+    } catch (e) {
+      debugPrint('Aria: radio failed for ${song.id}: $e');
+    }
+    if (_disposed || token != _mixToken) return;
+
+    if (fill.isEmpty) {
+      // No radio (offline, or the track has none), so keep walking down the
+      // list the listener was looking at instead of dead-ending after the
+      // seeds.
+      final at = source.indexWhere((s) => s.id == song.id);
+      if (at < 0) return;
+      fill = source.sublist(min(at + seeds.length, source.length));
+    }
+
+    await _appendMix(mergeMix(seeds, fill).sublist(seeds.length));
+  }
+
+  /// Appends [extra] to the live queue without disturbing what is playing.
+  Future<void> _appendMix(List<Song> extra) async {
+    if (_order.isEmpty || extra.isEmpty) return;
+
+    final seen = {for (final s in _queue) s.id};
+    final fresh = <Song>[
+      for (final s in extra)
+        if (seen.add(s.id)) s,
+    ];
+    if (fresh.isEmpty) return;
+
+    _queue.addAll(fresh);
+    _order.addAll(fresh);
+
+    // The queue is the source of truth here, not the player: a mix must still
+    // fill in when the load that preceded it failed (offline, unavailable
+    // track), otherwise the tail of the mix is lost for good.
+    final concat = _concat;
+    if (concat != null) {
+      try {
+        await concat.addAll([for (final s in fresh) _sourceFor(s)]);
+      } catch (e, st) {
+        debugPrint('Aria: could not extend mix: $e\n$st');
       }
     }
     if (_disposed) return;
-    await playSong(song, queue: queue, label: label, shuffle: shuffle);
+    _notifyThrottled(immediate: true);
   }
 
   Future<void> playCollection(Collection collection) async {
+    _mixToken++;
     _loading = true;
     _error = null;
     notifyListeners();
@@ -499,6 +564,7 @@ class PlayerController extends ChangeNotifier {
     bool autoPlay = true,
   }) async {
     final token = ++_loadToken;
+    _mixToken++;
     _loading = true;
     _error = null;
     notifyListeners();

@@ -370,6 +370,16 @@ class _PlayerViewState extends State<_PlayerView>
                             const SizedBox(height: 18),
                             _Scrubber(player: player, total: total),
                             const SizedBox(height: 10),
+                            if (player.error != null) ...[
+                              _ErrorNotice(
+                                message: player.error!,
+                                onRetry: () {
+                                  player.clearError();
+                                  player.playSong(song);
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                            ],
                             _Transport(player: player),
                             const SizedBox(height: 16),
                             _VolumeSlider(player: player),
@@ -544,6 +554,61 @@ class _ScrubberState extends State<_Scrubber> {
     final m = d.inMinutes.remainder(60).toString();
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+}
+
+/// A one-line failure notice with a retry, shown under the scrubber.
+///
+/// Playback used to fail completely silently: `PlayerController` set an error,
+/// nothing read it, and the screen just sat there looking paused. Even a bare
+/// message turns the next report into something diagnosable, and the retry
+/// saves the listener from hunting for the song again.
+class _ErrorNotice extends StatelessWidget {
+  const _ErrorNotice({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: AppleColors.brandOf(context).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            CupertinoIcons.exclamationmark_circle_fill,
+            size: 17,
+            color: AppleColors.brandOf(context),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              message,
+              style: AppleText.footnote(context).copyWith(
+                color: AppleColors.labelOf(context),
+              ),
+            ),
+          ),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: Size.zero,
+            pressedOpacity: 0.4,
+            onPressed: onRetry,
+            child: Text(
+              'Retry',
+              style: AppleText.footnote(context).copyWith(
+                color: AppleColors.brandOf(context),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
