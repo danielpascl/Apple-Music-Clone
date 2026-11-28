@@ -149,5 +149,68 @@ void main() {
 
       expect(player.current?.id, '0');
     });
+
+    testWidgets('a downward swipe on a scrolled page does not skip the song', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 480);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final songs = [
+        for (var i = 0; i < 3; i++)
+          Song(
+            id: '$i',
+            title: 'Song $i',
+            artist: 'Artist',
+            album: 'Album',
+            imageUrl: '',
+            duration: const Duration(seconds: 180),
+          ),
+      ];
+      final player = PlayerController(
+        api: YtMusicApi(
+          client: MockClient((_) async => http.Response('{}', 200)),
+        ),
+      );
+      addTearDown(player.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<PlayerController>.value(value: player),
+            ChangeNotifierProvider<LibraryStore>(create: (_) => LibraryStore()),
+            ChangeNotifierProvider<AppSettings>(create: (_) => AppSettings()),
+          ],
+          child: const CupertinoApp(home: NowPlayingScreen()),
+        ),
+      );
+      await player.playSong(songs.first, queue: songs);
+      await tester.pumpAndSettle();
+
+      // Scroll the body so the dismiss is not allowed to fire, then confirm
+      // the page really is scrolled — otherwise this test proves nothing.
+      final scrollable = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      // Jump directly rather than dragging: a drag from the centre can land on
+      // a slider or transport button that wins the gesture arena.
+      scrollable.controller!.jumpTo(scrollable.controller!.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(scrollable.controller!.position.pixels, greaterThan(0));
+
+      final centre = tester.getCenter(find.byType(NowPlayingScreen));
+      final gesture = await tester.startGesture(centre - const Offset(150, 0));
+      // Mostly downward, but far enough sideways that the horizontal
+      // recogniser wins the arena and the raw travel alone would clear the
+      // skip threshold. Only the learned axis can refuse it.
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(32, 44));
+        await tester.pump(const Duration(milliseconds: 16));
+      }      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(player.current?.id, '0');
+    });
   });
 }

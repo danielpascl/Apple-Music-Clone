@@ -163,6 +163,12 @@ class _PlayerViewState extends State<_PlayerView>
     upperBound: _maxDrag,
   );
   Offset? _downAt;
+
+  /// Where the current pointer started, kept even while the body is scrolled.
+  /// The dismiss needs the content at the top, but the axis still has to be
+  /// learned everywhere: otherwise a downward swipe on a scrolled page never
+  /// locks vertical, and its sideways velocity noise resolves into a skip.
+  Offset? _axisOrigin;
   Axis? _axis;
   bool _popped = false;
 
@@ -190,12 +196,21 @@ class _PlayerViewState extends State<_PlayerView>
     // A pop can be refused (nothing left to pop), which leaves this page alive;
     // starting a fresh gesture should not inherit that dead state.
     _popped = false;
+    _axisOrigin = event.position;
     // A scrolled list owns the downward drag, so leave the gesture alone until
     // the content is back at the top.
     _downAt = _scroll.hasClients && _scroll.offset > 0 ? null : event.position;
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    // Learn the axis from every pointer, even one the dismiss is not allowed
+    // to act on yet, so the drag recogniser cannot resolve a vertical swipe
+    // into a skip just because the page happened to be scrolled.
+    final origin = _axisOrigin;
+    if (origin != null) {
+      _axis ??= swipeAxisFor(event.position - origin);
+    }
+
     final start = _downAt;
     if (start == null || _popped) return;
     // A vertical dismiss owns this pointer. Clearing the horizontal travel
@@ -245,24 +260,31 @@ class _PlayerViewState extends State<_PlayerView>
 
   void _onPointerEnd(PointerEvent event) {
     _downAt = null;
-    _travel = 0;
+    // A horizontal drag is resolved on pointer-up, after raw pointers fire.
+    // Clearing the travel here would erase the measurement the drag
+    // recogniser just made, so leave it for the drag-end handler.
+    _axisOrigin = null;
     _settle();
   }
 
   void _onHorizontalDragStart(DragStartDetails details) {
     // A mostly-vertical swipe can still win the horizontal arena for a few
     // pixels. Refuse it outright once the raw pointer locked a vertical axis.
-    if (_axis == Axis.vertical) return;
+    if (_popped || _axis == Axis.vertical) return;
     _travel = 0;
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
-    if (_axis == Axis.vertical) return;
+    if (_popped || _axis == Axis.vertical) return;
     _travel += details.delta.dx;
   }
 
   void _onHorizontalDragEnd(DragEndDetails details) {
-    if (_axis == Axis.vertical) {
+    // Only refuse a gesture the pointer tracker actually locked to the
+    // vertical axis. An unresolved axis is allowed through so a genuine
+    // horizontal flick is never lost when a child widget consumed the raw
+    // pointer events before the axis could be learned.
+    if (_popped || _axis == Axis.vertical) {
       _travel = 0;
       return;
     }

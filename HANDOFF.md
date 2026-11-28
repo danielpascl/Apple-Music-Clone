@@ -646,6 +646,77 @@ Two listener reports, both reproduced in code and fixed:
   horizontal travel on every exit path of a vertical dismiss, including the
   case where the drag recogniser never fires an end event.
 
+## Pillar 11 — proven playback fixes via a fake platform (2026-11-28)
+
+Pillar 10 shipped with unit tests that only inspected Dart-side state
+(`player.queue`, `player.order`). All 461 passed, but the listener still saw
+the bugs. The problem was that those tests never observed the **native**
+`just_audio` sequence: a Dart queue can look perfect while the platform holds
+only three children.
+
+### The harness
+
+`test/fake_just_audio_platform.dart` replaces `JustAudioPlatform.instance`
+with an in-memory platform. The real `AudioPlayer` and real
+`ConcatenatingAudioSource` still run; only the native calls are intercepted.
+The fake records the actual children, every load/seek index, inserts and
+play/pause calls, and can emit completion or fail inserts on demand. It must
+`extend` (not `implement`) `JustAudioPlatform`, and players need
+`AudioPlayer(androidApplyAudioAttributes: false)` under the test binding.
+
+### Root causes proved, not guessed
+
+1. **The three-song loop was a queue/platform divergence.** `addAll` mutates
+   Dart's `children` *before* awaiting the platform insert. A native insert
+   failure leaves Dart's queue at 8 songs while the platform has 3, so
+   `seekToNext()` freezes on the third child forever. `_appendMix()` now
+   resyncs the source on a caught insert error, and `next()` self-heals when it
+   sees `children.length < _order.length`.
+2. **`completed` pinned playback.** With repeat off, just_audio advances
+   children itself and emits `completed` only at the very end. The old
+   `_handleCompletion()` seeked back to the current index, so a resume or a
+   late completion event restarted the same song. Now it seeks next only when
+   the platform has no next child.
+3. **Notification replay restarted the tapped track.** The same-order
+   shortcut in `playSong` always did `seek(Duration.zero)`, so an OS replay of
+   the current media item (common on resume / minimize) jumped to 0. It now
+   seeks only when the requested index actually differs and plays only when
+   paused.
+4. **A downward swipe could resolve into a skip.** The raw `Listener` and the
+   horizontal `GestureDetector` saw the same pointer. When the body was
+   scrolled, `_onPointerMove` returned before learning the axis, so
+   `_onHorizontalDragEnd` treated sideways noise from a vertical swipe as a
+   skip. The axis is now learned from every pointer via `_axisOrigin`, and
+   drag handlers only skip when the axis is really horizontal.
+
+### Verification
+
+`test/playback_platform_regression_test.dart` (6 tests) asserts on the fake
+platform, not Dart state: radio children reach the native source, `next()`
+walks `b → c → d → r1 → r2 → r3`, completion advances, failed inserts resync,
+and replaying the current song issues no seek. `now_playing_swipe_test.dart`
+has a scrolled-page regression using a short viewport so the body really has
+scroll extent.
+
+`flutter analyze --no-pub`: clean. Full suite: **468/468**. Both APKs rebuilt.
+
+`just_audio_platform_interface` is now a direct dev dependency so the harness
+does not trip `depend_on_referenced_packages`.
+
+### Pillar 11 gotchas
+
+- Pointer-up fires **before** `onHorizontalDragEnd`. Clearing `_travel` in
+  `_onPointerEnd` erases the measurement the drag recogniser is about to use.
+  The vertical-dismiss path clears it; pointer-up does not.
+- A tall test viewport can make a `SingleChildScrollView` have zero scroll
+  extent. Use a short one and assert `position.pixels > 0` before testing the
+  scrolled branch.
+- `tester.drag` from the centre of `NowPlayingScreen` can land on a slider or
+  transport button that wins the gesture arena. Jump the controller directly.
+- `ConcatenatingAudioSource.sequence` is a live getter over `children`; it is
+  not a stale snapshot, so a divergence means the *platform* failed, not that
+  Dart cached an old list.
+
 ## Test-writing gotchas hit during this work
 
 - `find.byType` must match the **exact generic**: `showAriaDialog<bool>` produces

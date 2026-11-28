@@ -299,13 +299,24 @@ class PlayerController extends ChangeNotifier {
       _player.play();
       return;
     }
+
+    // just_audio advances to the next child itself with repeat off, and emits
+    // `completed` only once the whole concatenation is finished. Seeking back
+    // here used to pin the player to the same index (or to the three mix
+    // seeds), which is what the listener saw as a loop. Only restart when the
+    // platform really ran out of queue.
+    if (_player.hasNext) {
+      unawaited(_player.seekToNext());
+      return;
+    }
+
     if (_repeat == RepeatMode.all) {
       _player.seek(Duration.zero, index: 0);
       _player.play();
       return;
     }
     _player.pause();
-    _player.seek(Duration.zero, index: max(0, min(_index, _order.length - 1)));
+    _player.seek(Duration.zero, index: 0);
     _notifyThrottled(immediate: true);
   }
 
@@ -334,10 +345,17 @@ class PlayerController extends ChangeNotifier {
         (shuffle == null || shuffle == _shuffle) &&
         hasSameSongOrder(list, _order);
     if (sameOrder) {
-      _index = list.indexWhere((s) => s.id == song.id);
+      final at = list.indexWhere((s) => s.id == song.id);
       _sourceLabel = label ?? _sourceLabel;
-      await _player.seek(Duration.zero, index: _index);
-      await _player.play();
+      // A notification replay, a queue-row tap or a swipe-dismiss resume can
+      // re-invoke playSong for the track that is already current. Seeking to
+      // zero made it look like the song changed (or restarted from the top).
+      final alreadyCurrent = at == _index;
+      _index = at;
+      if (!alreadyCurrent) {
+        await _player.seek(Duration.zero, index: at);
+      }
+      if (!_player.playing) await _player.play();
       _prefetchNext();
       _notifyThrottled(immediate: true);
       return;
@@ -459,6 +477,12 @@ class PlayerController extends ChangeNotifier {
         await concat.addAll([for (final s in fresh) _sourceFor(s)]);
       } catch (e, st) {
         debugPrint('Aria: could not extend mix: $e\n$st');
+        // A native insert failure leaves the platform with the old, shorter
+        // child list while Dart already grew [_order]. Skipping then dies on
+        // the last child the platform knows, which the listener hears as a
+        // three-song loop. Rebuild the concatenation so both sides agree.
+        await _resyncSource();
+        return;
       }
     }
     if (_disposed) return;
@@ -497,6 +521,39 @@ class PlayerController extends ChangeNotifier {
       return AudioSource.file(path, tag: mediaItemFor(song));
     }
     return YtAudioSource(song: song, api: _api);
+  }
+
+  /// Rebuilds the native concatenation from [_order] after a failed insert or
+  /// remove, keeping the current track and position. Without this the platform
+  /// keeps a shorter child list than Dart's order and skipping silently dies.
+  Future<void> _resyncSource() async {
+    if (_disposed || _order.isEmpty) return;
+    final token = ++_loadToken;
+    final keep = (_index >= 0 && _index < _order.length) ? _index : 0;
+    final position = _player.position;
+    final wasPlaying = _player.playing;
+
+    final sources = <AudioSource>[for (final s in _order) _sourceFor(s)];
+    final concat = ConcatenatingAudioSource(children: sources);
+    _concat = concat;
+    _index = keep;
+    try {
+      await _player.setAudioSource(
+        concat,
+        initialIndex: keep,
+        initialPosition: position,
+      );
+      if (token != _loadToken || _disposed) return;
+      _crossfadeFactor = 1;
+      _appliedVolume = -1;
+      await _player.setSpeed(_speed);
+      _applyGain();
+      if (wasPlaying) await _player.play();
+      _prefetchNext();
+    } catch (e, st) {
+      debugPrint('Aria: could not rebuild the queue: $e\n$st');
+    }
+    _notifyThrottled(immediate: true);
   }
 
   Future<void> enqueue(Song song, {bool nextUp = false}) async {
@@ -676,6 +733,10 @@ class PlayerController extends ChangeNotifier {
     }
     if (_player.hasNext) {
       await _player.seekToNext();
+    } else if (_concat != null && _concat!.children.length < _order.length) {
+      // The platform lost children (failed insert) while Dart's order grew.
+      await _resyncSource();
+      return;
     } else {
       await _player.seek(Duration.zero, index: 0);
     }
