@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 
 import 'package:aria/services/app_settings.dart';
 import 'package:aria/services/lyrics_resolver.dart';
@@ -157,10 +157,7 @@ void main() {
   ) async {
     final api = YtMusicApi(client: _client(hasLyrics: true));
     await tester.pumpWidget(
-      _harness(
-        api,
-        synced: '[00:04.00]Baris satu\n[00:09.50]Baris dua\n',
-      ),
+      _harness(api, synced: '[00:04.00]Baris satu\n[00:09.50]Baris dua\n'),
     );
     await tester.pumpAndSettle();
 

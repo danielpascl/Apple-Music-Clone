@@ -41,36 +41,38 @@ class LrcLib {
   /// is the highest-confidence result and worth one extra request.
   Future<Lyrics?> _exact(Song song) async {
     final duration = song.duration.inSeconds;
-    final body = await _get(_base.replace(
-      path: '/api/get',
-      queryParameters: {
-        'track_name': song.title,
-        'artist_name': song.artist,
-        if (song.album.trim().isNotEmpty) 'album_name': song.album,
-        if (duration > 0) 'duration': '$duration',
-      },
-    ));
+    final body = await _get(
+      _base.replace(
+        path: '/api/get',
+        queryParameters: {
+          'track_name': song.title,
+          'artist_name': song.artist,
+          if (song.album.trim().isNotEmpty) 'album_name': song.album,
+          if (duration > 0) 'duration': '$duration',
+        },
+      ),
+    );
     final record = _asRecord(body);
     return record == null ? null : _toLyrics(record);
   }
 
   Future<Lyrics?> _search(Song song) async {
-    final body = await _get(_base.replace(
-      path: '/api/search',
-      queryParameters: {
-        'track_name': song.title,
-        'artist_name': song.artist,
-      },
-    ));
+    final body = await _get(
+      _base.replace(
+        path: '/api/search',
+        queryParameters: {'track_name': song.title, 'artist_name': song.artist},
+      ),
+    );
     if (body is! List) return null;
 
-    final candidates = <Map<String, dynamic>>[
-      for (final entry in body)
-        if (_asRecord(entry) case final record?) record,
-    ].where((record) {
-      final lyrics = _toLyrics(record);
-      return lyrics != null && lyrics.hasTiming;
-    }).toList();
+    final candidates =
+        <Map<String, dynamic>>[
+          for (final entry in body)
+            if (_asRecord(entry) case final record?) record,
+        ].where((record) {
+          final lyrics = _toLyrics(record);
+          return lyrics != null && lyrics.hasTiming;
+        }).toList();
     if (candidates.isEmpty) return null;
 
     candidates.sort((a, b) => _score(song, b).compareTo(_score(song, a)));

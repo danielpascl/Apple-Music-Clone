@@ -1,4 +1,4 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 /// Volume multiplier for the fade at each end of a track.
 ///

@@ -160,22 +160,20 @@ class DownloadStore extends ChangeNotifier {
 
   void markQueued(Song song) {
     if (_done.containsKey(song.id)) return;
-    _live[song.id] = DownloadEntry(
-      song: song,
-      status: DownloadStatus.queued,
-    );
+    _live[song.id] = DownloadEntry(song: song, status: DownloadStatus.queued);
     notifyListeners();
   }
 
   void markProgress(Song song, int received, int total) {
     final existing = _live[song.id];
-    _live[song.id] = (existing ?? DownloadEntry(song: song, status: DownloadStatus.queued))
-        .copyWith(
-          status: DownloadStatus.downloading,
-          received: received,
-          total: total,
-          clearError: true,
-        );
+    _live[song.id] =
+        (existing ?? DownloadEntry(song: song, status: DownloadStatus.queued))
+            .copyWith(
+              status: DownloadStatus.downloading,
+              received: received,
+              total: total,
+              clearError: true,
+            );
     notifyListeners();
   }
 

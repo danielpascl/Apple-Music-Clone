@@ -74,16 +74,19 @@ void main() {
     expect(second.lyricsExtrasLabel, 'Bahasa Indonesia · Romanized');
   });
 
-  test('turning both extras off stops the lyrics pane asking the network', () async {
-    final settings = AppSettings();
-    await settings.load();
-    await settings.setLyricsTranslation('ja');
-    await settings.setLyricsRomanization(true);
+  test(
+    'turning both extras off stops the lyrics pane asking the network',
+    () async {
+      final settings = AppSettings();
+      await settings.load();
+      await settings.setLyricsTranslation('ja');
+      await settings.setLyricsRomanization(true);
 
-    await settings.setLyricsTranslation('');
-    await settings.setLyricsRomanization(false);
+      await settings.setLyricsTranslation('');
+      await settings.setLyricsRomanization(false);
 
-    expect(settings.wantsLyricsExtras, isFalse);
-    expect(settings.lyricsExtrasLabel, 'Original');
-  });
+      expect(settings.wantsLyricsExtras, isFalse);
+      expect(settings.lyricsExtrasLabel, 'Original');
+    },
+  );
 }

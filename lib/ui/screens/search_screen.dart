@@ -314,7 +314,10 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 class _SearchLanding extends StatelessWidget {
-  const _SearchLanding({required this.onOpenCollection, required this.onSearch});
+  const _SearchLanding({
+    required this.onOpenCollection,
+    required this.onSearch,
+  });
 
   final void Function(Collection) onOpenCollection;
   final void Function(String) onSearch;

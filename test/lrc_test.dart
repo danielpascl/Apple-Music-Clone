@@ -10,9 +10,7 @@ List<LyricLine> parse(String raw, {Duration? duration}) =>
 void main() {
   group('LRC timestamps', () {
     test('reads centiseconds, milliseconds and bare seconds', () {
-      final lines = parse(
-        '[00:09.76]a\n[00:12.5]b\n[00:20.123]c\n[01:02]d',
-      );
+      final lines = parse('[00:09.76]a\n[00:12.5]b\n[00:20.123]c\n[01:02]d');
       expect(lines.map((l) => l.start).toList(), [
         ms(9760),
         ms(12500),
@@ -99,9 +97,7 @@ void main() {
     });
 
     test('clamps a backwards word timing instead of flickering', () {
-      final lines = parse(
-        '[00:10.00]<00:10.00>a <00:09.00>b',
-      );
+      final lines = parse('[00:10.00]<00:10.00>a <00:09.00>b');
       final words = lines.single.words;
       expect(words[1].end, greaterThan(words[1].start));
     });

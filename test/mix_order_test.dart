@@ -40,14 +40,14 @@ void main() {
     });
 
     test('the successor count is configurable', () {
-      expect(
-        mixSeeds(list.first, list, successors: 0).map((s) => s.id),
-        ['a'],
-      );
-      expect(
-        mixSeeds(list.first, list, successors: 4).map((s) => s.id),
-        ['a', 'b', 'c', 'd', 'e'],
-      );
+      expect(mixSeeds(list.first, list, successors: 0).map((s) => s.id), ['a']);
+      expect(mixSeeds(list.first, list, successors: 4).map((s) => s.id), [
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+      ]);
     });
   });
 

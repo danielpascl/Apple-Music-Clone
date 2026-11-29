@@ -205,16 +205,19 @@ void main() {
       library.dispose();
     });
 
-    test('reorder refuses a list that is not a subset of the library', () async {
-      final library = LocalLibrary();
-      await library.load();
-      await library.addAll([_track(_song('a'))]);
+    test(
+      'reorder refuses a list that is not a subset of the library',
+      () async {
+        final library = LocalLibrary();
+        await library.load();
+        await library.addAll([_track(_song('a'))]);
 
-      expect(await library.reorder(['a', 'ghost']), isFalse);
-      expect(await library.reorder(['a']), isFalse);
-      expect(library.songs.map((s) => s.id), ['a']);
-      library.dispose();
-    });
+        expect(await library.reorder(['a', 'ghost']), isFalse);
+        expect(await library.reorder(['a']), isFalse);
+        expect(library.songs.map((s) => s.id), ['a']);
+        library.dispose();
+      },
+    );
   });
 
   group('persistence', () {

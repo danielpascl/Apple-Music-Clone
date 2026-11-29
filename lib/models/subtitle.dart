@@ -79,8 +79,9 @@ class SubtitleTrack {
     for (final block in _blocks(source)) {
       final lines = block.split('\n');
       // An SRT block starts with an ordinal, which some writers omit.
-      final index =
-          (lines.length > 1 && _timestampLine(lines.first) == null) ? 1 : 0;
+      final index = (lines.length > 1 && _timestampLine(lines.first) == null)
+          ? 1
+          : 0;
       final timing = _timestampLine(lines[index]);
       if (timing == null) continue;
       final body = lines.skip(index + 1).join('\n').trim();

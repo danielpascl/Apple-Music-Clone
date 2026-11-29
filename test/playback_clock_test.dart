@@ -73,21 +73,24 @@ void main() {
       );
     });
 
-    test('takes the lower of the two ramps on a track shorter than the fade', () {
-      // A 4s track with a 6s fade: the tail is already inside the head ramp.
-      const short = Duration(seconds: 4);
-      for (var ms = 0; ms <= 4000; ms += 250) {
-        final gain = crossfadeGain(
-          position: Duration(milliseconds: ms),
-          duration: short,
-          crossfade: fade,
-        );
-        final head = ms / 6000;
-        final tail = (4000 - ms) / 6000;
-        expect(gain, closeTo(head < tail ? head : tail, 0.0001));
-        expect(gain, inInclusiveRange(0, 1));
-      }
-    });
+    test(
+      'takes the lower of the two ramps on a track shorter than the fade',
+      () {
+        // A 4s track with a 6s fade: the tail is already inside the head ramp.
+        const short = Duration(seconds: 4);
+        for (var ms = 0; ms <= 4000; ms += 250) {
+          final gain = crossfadeGain(
+            position: Duration(milliseconds: ms),
+            duration: short,
+            crossfade: fade,
+          );
+          final head = ms / 6000;
+          final tail = (4000 - ms) / 6000;
+          expect(gain, closeTo(head < tail ? head : tail, 0.0001));
+          expect(gain, inInclusiveRange(0, 1));
+        }
+      },
+    );
 
     test('clamps a position past the end', () {
       expect(
@@ -131,6 +134,9 @@ void main() {
   test('presets are ordered and contain normal speed', () {
     expect(sleepPresets, orderedEquals(<int>[15, 30, 45, 60, 90]));
     expect(speedPresets, contains(1.0));
-    expect(speedPresets, orderedEquals(List<double>.from(speedPresets)..sort()));
+    expect(
+      speedPresets,
+      orderedEquals(List<double>.from(speedPresets)..sort()),
+    );
   });
 }

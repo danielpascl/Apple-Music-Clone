@@ -50,12 +50,8 @@ class LyricLine {
 
   bool get isBlank => text.trim().isEmpty;
 
-  LyricLine copyWith({String? text}) => LyricLine(
-    start: start,
-    end: end,
-    text: text ?? this.text,
-    words: words,
-  );
+  LyricLine copyWith({String? text}) =>
+      LyricLine(start: start, end: end, text: text ?? this.text, words: words);
 }
 
 /// Words for one track, together with whoever supplied them.

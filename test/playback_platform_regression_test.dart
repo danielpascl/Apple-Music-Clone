@@ -68,7 +68,11 @@ http.Response _radioResponse(List<String> ids) => _json({
                             {
                               'playlistPanelVideoRenderer': {
                                 'videoId': id,
-                                'title': {'runs': [{'text': 'R $id'}]},
+                                'title': {
+                                  'runs': [
+                                    {'text': 'R $id'},
+                                  ],
+                                },
                                 'longBylineText': {
                                   'runs': [
                                     {'text': 'Radio Artist • Radio Album'},
@@ -101,13 +105,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final radio = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8'];
-  final list = [
-    _song('a'),
-    _song('b'),
-    _song('c'),
-    _song('d'),
-    _song('e'),
-  ];
+  final list = [_song('a'), _song('b'), _song('c'), _song('d'), _song('e')];
 
   late FakeJustAudioPlatform platform;
   late AudioPlayer audio;
@@ -129,57 +127,61 @@ void main() {
     await audio.dispose();
   });
 
-  test('a mix at its last child refills instead of wrapping to the first',
-      () async {
-    var nextCalls = 0;
-    final tailPlayer = PlayerController(
-      api: YtMusicApi(
-        client: MockClient((req) async {
-          if (req.url.path.endsWith('/player')) return _playerResponse();
-          if (req.url.path.endsWith('/next')) {
-            return nextCalls++ == 0
-                ? _radioResponse(radio)
-                : _radioResponse(['x1', 'x2', 'x3']);
-          }
-          return http.Response('{}', 200);
-        }),
-      ),
-      player: audio,
-    );
-    addTearDown(tailPlayer.dispose);
-    tailPlayer.bind();
+  test(
+    'a mix at its last child refills instead of wrapping to the first',
+    () async {
+      var nextCalls = 0;
+      final tailPlayer = PlayerController(
+        api: YtMusicApi(
+          client: MockClient((req) async {
+            if (req.url.path.endsWith('/player')) return _playerResponse();
+            if (req.url.path.endsWith('/next')) {
+              return nextCalls++ == 0
+                  ? _radioResponse(radio)
+                  : _radioResponse(['x1', 'x2', 'x3']);
+            }
+            return http.Response('{}', 200);
+          }),
+        ),
+        player: audio,
+      );
+      addTearDown(tailPlayer.dispose);
+      tailPlayer.bind();
 
-    await tailPlayer.playMix(list[1], source: list, label: 'Search');
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    final fake = platform.players.values.single;
-    fake.currentIndex = fake.children.length - 1;
-    fake.emitCompleted();
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+      await tailPlayer.playMix(list[1], source: list, label: 'Search');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final fake = platform.players.values.single;
+      fake.currentIndex = fake.children.length - 1;
+      fake.emitCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
 
-    expect(tailPlayer.current?.id, 'x1');
-    expect(tailPlayer.currentIndex, fake.children.length - 3);
-  });
+      expect(tailPlayer.current?.id, 'x1');
+      expect(tailPlayer.currentIndex, fake.children.length - 3);
+    },
+  );
 
-  test('a never-ending play future does not strand the mix on its seeds',
-      () async {
-    final starter = _PendingPlay();
-    final blocked = PlayerController(
-      api: YtMusicApi(client: _client(radio)),
-      player: audio,
-      playbackStarter: starter,
-    );
-    addTearDown(blocked.dispose);
-    blocked.bind();
+  test(
+    'a never-ending play future does not strand the mix on its seeds',
+    () async {
+      final starter = _PendingPlay();
+      final blocked = PlayerController(
+        api: YtMusicApi(client: _client(radio)),
+        player: audio,
+        playbackStarter: starter,
+      );
+      addTearDown(blocked.dispose);
+      blocked.bind();
 
-    await blocked.playMix(list[1], source: list, label: 'Search');
+      await blocked.playMix(list[1], source: list, label: 'Search');
 
-    expect(starter.calls, greaterThan(0));
-    expect(
-      blocked.queue.map((s) => s.id),
-      ['b', 'c', 'd', ...radio],
-      reason: 'the radio must fill even though play() has not completed',
-    );
-  });
+      expect(starter.calls, greaterThan(0));
+      expect(
+        blocked.queue.map((s) => s.id),
+        ['b', 'c', 'd', ...radio],
+        reason: 'the radio must fill even though play() has not completed',
+      );
+    },
+  );
 
   test('radio fills the real platform sequence past the three seeds', () async {
     await player.playMix(list[1], source: list, label: 'Search');
@@ -215,18 +217,20 @@ void main() {
     expect(fake.indices.last, 5);
   });
 
-  test('a completed event with a next child advances instead of restarting',
-      () async {
-    await player.playMix(list[1], source: list, label: 'Search');
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    final fake = platform.players.values.single;
+  test(
+    'a completed event with a next child advances instead of restarting',
+    () async {
+      await player.playMix(list[1], source: list, label: 'Search');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final fake = platform.players.values.single;
 
-    fake.emitCompleted();
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+      fake.emitCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
 
-    expect(player.current?.id, 'c');
-    expect(player.currentIndex, 1);
-  });
+      expect(player.current?.id, 'c');
+      expect(player.currentIndex, 1);
+    },
+  );
 
   test('a completed event at a middle child advances', () async {
     await player.playMix(list[1], source: list, label: 'Search');
@@ -246,10 +250,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 120));
     final fake = platform.players.values.single;
 
-    expect(
-      player.queue.map((s) => s.id),
-      ['b', 'c', 'd', ...radio],
-    );
+    expect(player.queue.map((s) => s.id), ['b', 'c', 'd', ...radio]);
     expect(
       fake.children.length,
       player.queue.length,

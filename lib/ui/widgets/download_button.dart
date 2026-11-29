@@ -36,7 +36,9 @@ class DownloadButton extends StatelessWidget {
       padding: EdgeInsets.zero,
       minimumSize: Size(size + 12, size + 12),
       pressedOpacity: 0.4,
-      onPressed: manager == null ? null : () => _onTap(context, manager, status),
+      onPressed: manager == null
+          ? null
+          : () => _onTap(context, manager, status),
       child: SizedBox(
         width: size,
         height: size,
@@ -70,7 +72,11 @@ class DownloadButton extends StatelessWidget {
     );
   }
 
-  void _onTap(BuildContext context, DownloadManager manager, DownloadStatus status) {
+  void _onTap(
+    BuildContext context,
+    DownloadManager manager,
+    DownloadStatus status,
+  ) {
     switch (status) {
       case DownloadStatus.done:
         _confirmRemove(context, manager);
@@ -85,12 +91,17 @@ class DownloadButton extends StatelessWidget {
   }
 
   /// Removing a file is silent from the listener's point of view, so it asks.
-  Future<void> _confirmRemove(BuildContext context, DownloadManager manager) async {
+  Future<void> _confirmRemove(
+    BuildContext context,
+    DownloadManager manager,
+  ) async {
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
         title: const Text('Remove Download?'),
-        content: Text('"${song.title}" will stream again instead of playing offline.'),
+        content: Text(
+          '"${song.title}" will stream again instead of playing offline.',
+        ),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.of(dialogContext).pop(false),

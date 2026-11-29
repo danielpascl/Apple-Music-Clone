@@ -173,10 +173,7 @@ No hours
 One hour in
 ''');
 
-      expect(
-        track.cues.single.start,
-        const Duration(hours: 1, seconds: 5),
-      );
+      expect(track.cues.single.start, const Duration(hours: 1, seconds: 5));
     });
 
     test('ignores cue settings after the end timestamp', () {

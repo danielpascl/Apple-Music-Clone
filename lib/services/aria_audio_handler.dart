@@ -391,8 +391,7 @@ class AriaAudioHandler extends BaseAudioHandler with SeekHandler {
     // order lets playSong jump to that row instead of collapsing a radio mix
     // into a single song. Unknown ids still start a fresh one-item queue.
     final live = controller.order;
-    final queue =
-        live.any((s) => s.id == song.id) ? live : null;
+    final queue = live.any((s) => s.id == song.id) ? live : null;
     await controller.playSong(song, queue: queue);
   }
 

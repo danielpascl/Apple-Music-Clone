@@ -89,10 +89,13 @@ void main() {
                     CupertinoPageRoute<Collection>(
                       fullscreenDialog: true,
                       builder: (_) => LocalImportScreen(
-                        importer: importer({
-                          '/music/a.mp3': _tags('One'),
-                          '/music/b.mp3': _tags('Two'),
-                        }, picked: ['/music/a.mp3', '/music/b.mp3']),
+                        importer: importer(
+                          {
+                            '/music/a.mp3': _tags('One'),
+                            '/music/b.mp3': _tags('Two'),
+                          },
+                          picked: ['/music/a.mp3', '/music/b.mp3'],
+                        ),
                       ),
                     ),
                   );
@@ -179,7 +182,10 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await _pumpUntil(tester, () => find.text('Import failed').evaluate().isNotEmpty);
+    await _pumpUntil(
+      tester,
+      () => find.text('Import failed').evaluate().isNotEmpty,
+    );
 
     expect(find.text('Import failed'), findsOneWidget);
     expect(find.text('Try Again'), findsOneWidget);
@@ -197,10 +203,10 @@ void main() {
       _harness(
         library: library,
         home: LocalImportScreen(
-          importer: importer({
-            '/music/good.mp3': _tags('Good'),
-            '/music/bad.mp3': null,
-          }, picked: ['/music/good.mp3', '/music/bad.mp3']),
+          importer: importer(
+            {'/music/good.mp3': _tags('Good'), '/music/bad.mp3': null},
+            picked: ['/music/good.mp3', '/music/bad.mp3'],
+          ),
         ),
       ),
     );

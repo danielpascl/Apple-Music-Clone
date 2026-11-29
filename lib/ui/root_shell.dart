@@ -45,10 +45,7 @@ enum ShellBackAction {
 }
 
 /// The back-press ladder, kept pure so it can be tested without a widget tree.
-ShellBackAction shellBackAction({
-  required bool canPop,
-  required int index,
-}) {
+ShellBackAction shellBackAction({required bool canPop, required int index}) {
   if (canPop) return ShellBackAction.popTab;
   if (index != 0) return ShellBackAction.goHome;
   return ShellBackAction.exit;

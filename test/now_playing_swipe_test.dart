@@ -123,9 +123,7 @@ void main() {
         MultiProvider(
           providers: [
             ChangeNotifierProvider<PlayerController>.value(value: player),
-            ChangeNotifierProvider<LibraryStore>(
-              create: (_) => LibraryStore(),
-            ),
+            ChangeNotifierProvider<LibraryStore>(create: (_) => LibraryStore()),
             ChangeNotifierProvider<AppSettings>(create: (_) => AppSettings()),
           ],
           child: const CupertinoApp(home: NowPlayingScreen()),
@@ -195,7 +193,9 @@ void main() {
       );
       // Jump directly rather than dragging: a drag from the centre can land on
       // a slider or transport button that wins the gesture arena.
-      scrollable.controller!.jumpTo(scrollable.controller!.position.maxScrollExtent);
+      scrollable.controller!.jumpTo(
+        scrollable.controller!.position.maxScrollExtent,
+      );
       await tester.pumpAndSettle();
       expect(scrollable.controller!.position.pixels, greaterThan(0));
 
@@ -207,7 +207,8 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await gesture.moveBy(const Offset(32, 44));
         await tester.pump(const Duration(milliseconds: 16));
-      }      await gesture.up();
+      }
+      await gesture.up();
       await tester.pumpAndSettle();
 
       expect(player.current?.id, '0');

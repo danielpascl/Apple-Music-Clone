@@ -624,9 +624,9 @@ class _ErrorNotice extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: AppleText.footnote(context).copyWith(
-                color: AppleColors.labelOf(context),
-              ),
+              style: AppleText.footnote(
+                context,
+              ).copyWith(color: AppleColors.labelOf(context)),
             ),
           ),
           CupertinoButton(

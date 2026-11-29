@@ -82,15 +82,16 @@ void main() {
       expect(song.year, '2019');
       expect(song.duration, const Duration(seconds: 242));
       expect(song.id, startsWith('local:'));
-      expect(song.albumId, LocalLibrary.albumIdFor('Billie Eilish', 'When We All Fall Asleep'));
+      expect(
+        song.albumId,
+        LocalLibrary.albumIdFor('Billie Eilish', 'When We All Fall Asleep'),
+      );
       expect(outcome.tracks.single.path, '/music/a.flac');
       expect(song.streamUrl, isNull);
     });
 
     test('the id follows the path, so reimporting matches', () async {
-      final importer = importerFor({
-        '/music/a.mp3': _tags(title: 'One'),
-      });
+      final importer = importerFor({'/music/a.mp3': _tags(title: 'One')});
 
       final first = await importer.read(['/music/a.mp3']);
       final second = await importer.read(['/music/a.mp3']);
@@ -104,7 +105,10 @@ void main() {
         '/music/copy/a.mp3': _tags(title: 'Same'),
       });
 
-      final outcome = await importer.read(['/music/a.mp3', '/music/copy/a.mp3']);
+      final outcome = await importer.read([
+        '/music/a.mp3',
+        '/music/copy/a.mp3',
+      ]);
       expect(outcome.tracks.map((t) => t.song.id).toSet(), hasLength(2));
     });
 
@@ -157,10 +161,10 @@ void main() {
       });
       final seen = <String>[];
 
-      await importer.read(
-        ['/a.mp3', '/b.mp3'],
-        onProgress: (done, total) => seen.add('$done/$total'),
-      );
+      await importer.read([
+        '/a.mp3',
+        '/b.mp3',
+      ], onProgress: (done, total) => seen.add('$done/$total'));
 
       expect(seen, ['1/2', '2/2']);
     });

@@ -27,18 +27,18 @@ class FakeJustAudioPlatform extends JustAudioPlatform {
 
   @override
   Future<AudioPlayerPlatform> init(InitRequest request) async {
-    final player = FakeAudioPlayerPlatform(
-      request.id,
-      onLoad: () => totalLoadCalls++,
-    )
-      ..failInserts = failInserts
-      ..failLoads = failLoads;
+    final player =
+        FakeAudioPlayerPlatform(request.id, onLoad: () => totalLoadCalls++)
+          ..failInserts = failInserts
+          ..failLoads = failLoads;
     players[request.id] = player;
     return player;
   }
 
   @override
-  Future<DisposePlayerResponse> disposePlayer(DisposePlayerRequest request) async {
+  Future<DisposePlayerResponse> disposePlayer(
+    DisposePlayerRequest request,
+  ) async {
     players.remove(request.id);
     return DisposePlayerResponse();
   }
@@ -193,21 +193,18 @@ class FakeAudioPlayerPlatform extends AudioPlayerPlatform {
   @override
   Future<SetShuffleModeResponse> setShuffleMode(
     SetShuffleModeRequest request,
-  ) async =>
-      SetShuffleModeResponse();
+  ) async => SetShuffleModeResponse();
 
   @override
   Future<SetAutomaticallyWaitsToMinimizeStallingResponse>
-      setAutomaticallyWaitsToMinimizeStalling(
-        SetAutomaticallyWaitsToMinimizeStallingRequest request,
-      ) async =>
-          SetAutomaticallyWaitsToMinimizeStallingResponse();
+  setAutomaticallyWaitsToMinimizeStalling(
+    SetAutomaticallyWaitsToMinimizeStallingRequest request,
+  ) async => SetAutomaticallyWaitsToMinimizeStallingResponse();
 
   @override
   Future<SetAndroidAudioAttributesResponse> setAndroidAudioAttributes(
     SetAndroidAudioAttributesRequest request,
-  ) async =>
-      SetAndroidAudioAttributesResponse();
+  ) async => SetAndroidAudioAttributesResponse();
 
   @override
   Future<DisposeResponse> dispose(DisposeRequest request) async {

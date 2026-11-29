@@ -13,7 +13,9 @@ void main() {
 
   setUp(() {
     player = PlayerController(
-      api: YtMusicApi(client: MockClient((_) async => http.Response('{}', 200))),
+      api: YtMusicApi(
+        client: MockClient((_) async => http.Response('{}', 200)),
+      ),
     );
   });
 

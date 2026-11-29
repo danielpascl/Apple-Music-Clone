@@ -35,9 +35,7 @@ http.StreamedResponse _bytes(List<int> data, {String? contentRange}) =>
       Stream.value(data),
       206,
       contentLength: data.length,
-      headers: {
-        if (contentRange != null) 'content-range': contentRange,
-      },
+      headers: {if (contentRange != null) 'content-range': contentRange},
     );
 
 http.StreamedResponse _status(int code) =>
@@ -152,11 +150,14 @@ void main() {
 
   test('a network failure is surfaced and the partial file removed', () async {
     final store = DownloadStore();
-    final manager = managerFor(store, client: _FakeClient((request) async {
-      return request.headers['range'] == 'bytes=0-0'
-          ? _bytes([0], contentRange: 'bytes 0-0/10')
-          : _status(500);
-    }));
+    final manager = managerFor(
+      store,
+      client: _FakeClient((request) async {
+        return request.headers['range'] == 'bytes=0-0'
+            ? _bytes([0], contentRange: 'bytes 0-0/10')
+            : _status(500);
+      }),
+    );
     await manager.init();
 
     manager.enqueue(_song('a'));
@@ -169,51 +170,57 @@ void main() {
     store.dispose();
   });
 
-  test('an expired link is refreshed once before the bytes are fetched', () async {
-    final store = DownloadStore();
-    final resolutions = <String>[];
-    var requests = 0;
-    final working = _workingClient();
-    final manager = DownloadManager(
-      store: store,
-      client: _FakeClient((request) async {
-        requests++;
-        // The first signed URL has aged out; every request after the refresh
-        // succeeds against the new one.
-        if (requests == 1) return _status(403);
-        return working.handler(request);
-      }),
-      directory: () async => root,
-      resolveUrl: (song, {force = false}) async {
-        resolutions.add('${song.id}${force ? ':force' : ''}');
-        return 'https://cdn.test/${song.id}';
-      },
-    );
-    await manager.init();
+  test(
+    'an expired link is refreshed once before the bytes are fetched',
+    () async {
+      final store = DownloadStore();
+      final resolutions = <String>[];
+      var requests = 0;
+      final working = _workingClient();
+      final manager = DownloadManager(
+        store: store,
+        client: _FakeClient((request) async {
+          requests++;
+          // The first signed URL has aged out; every request after the refresh
+          // succeeds against the new one.
+          if (requests == 1) return _status(403);
+          return working.handler(request);
+        }),
+        directory: () async => root,
+        resolveUrl: (song, {force = false}) async {
+          resolutions.add('${song.id}${force ? ':force' : ''}');
+          return 'https://cdn.test/${song.id}';
+        },
+      );
+      await manager.init();
 
-    manager.enqueue(_song('a'));
-    await waitFor(() => !store.isBusy);
+      manager.enqueue(_song('a'));
+      await waitFor(() => !store.isBusy);
 
-    expect(store.isDownloaded('a'), isTrue);
-    expect(resolutions, ['a', 'a:force']);
-    manager.dispose();
-    store.dispose();
-  });
+      expect(store.isDownloaded('a'), isTrue);
+      expect(resolutions, ['a', 'a:force']);
+      manager.dispose();
+      store.dispose();
+    },
+  );
 
-  test('cancelling a queued track drops it without touching the disk', () async {
-    final store = DownloadStore();
-    final manager = managerFor(store, client: _workingClient());
-    await manager.init();
+  test(
+    'cancelling a queued track drops it without touching the disk',
+    () async {
+      final store = DownloadStore();
+      final manager = managerFor(store, client: _workingClient());
+      await manager.init();
 
-    final song = _song('a');
-    manager.enqueue(song);
-    await manager.cancel(song);
+      final song = _song('a');
+      manager.enqueue(song);
+      await manager.cancel(song);
 
-    expect(store.entryOf('a'), isNull);
-    expect(await File(store.pathOf('a')).exists(), isFalse);
-    manager.dispose();
-    store.dispose();
-  });
+      expect(store.entryOf('a'), isNull);
+      expect(await File(store.pathOf('a')).exists(), isFalse);
+      manager.dispose();
+      store.dispose();
+    },
+  );
 
   test('cancelling mid-transfer stops the fetch and leaves nothing', () async {
     final store = DownloadStore();

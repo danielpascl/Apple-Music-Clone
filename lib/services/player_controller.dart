@@ -108,8 +108,9 @@ class PlayerController extends ChangeNotifier {
   }) : _loadTimeout = loadTimeout,
        _api = api,
        _player = player ?? AudioPlayer(),
-  _playbackStarter = playbackStarter,
-       _localPath = localPath,       _speed = speed.clamp(0.5, 2.0),
+       _playbackStarter = playbackStarter,
+       _localPath = localPath,
+       _speed = speed.clamp(0.5, 2.0),
        _crossfade = crossfade < Duration.zero ? Duration.zero : crossfade;
 
   /// Reports a failed load to this callback. Used to mark a rejected Android
@@ -586,8 +587,10 @@ class PlayerController extends ChangeNotifier {
       // the listener was looking at.
       final at = source.indexWhere((s) => s.id == song.id);
       if (at >= 0) {
-        extra = mergeMix(seeds, source.sublist(min(at + seeds.length, source.length)))
-            .sublist(seeds.length);
+        extra = mergeMix(
+          seeds,
+          source.sublist(min(at + seeds.length, source.length)),
+        ).sublist(seeds.length);
       }
     }
     await _appendMix(extra);
@@ -808,11 +811,13 @@ class PlayerController extends ChangeNotifier {
       final index = (_index < 0 || _index >= sources.length) ? 0 : _index;
       _index = index;
 
-      await _player.setAudioSource(
-        concat,
-        initialIndex: index,
-        initialPosition: position ?? Duration.zero,
-      ).timeout(_loadTimeout);
+      await _player
+          .setAudioSource(
+            concat,
+            initialIndex: index,
+            initialPosition: position ?? Duration.zero,
+          )
+          .timeout(_loadTimeout);
       // A newer load superseded this one while the platform was loading.
       if (token != _loadToken) return;
 

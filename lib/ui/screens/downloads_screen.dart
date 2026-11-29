@@ -102,10 +102,7 @@ class _Body extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (active.isNotEmpty) ...[
-          _SectionHeader(
-            title: 'Downloading',
-            detail: '${active.length} left',
-          ),
+          _SectionHeader(title: 'Downloading', detail: '${active.length} left'),
           for (final entry in active) _ActiveRow(entry: entry),
           const SizedBox(height: 8),
         ],
@@ -141,7 +138,11 @@ class _Body extends StatelessWidget {
       context: context,
       builder: (sheetContext) => CupertinoActionSheet(
         title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        message: Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+        message: Text(
+          song.artist,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           CupertinoActionSheetAction(
             onPressed: () {
@@ -180,8 +181,9 @@ class _ActiveRow extends StatelessWidget {
     final progress = entry.progress;
     final detail = switch (entry.status) {
       DownloadStatus.queued => 'Waiting…',
-      DownloadStatus.downloading when progress == null =>
-        formatBytes(entry.received),
+      DownloadStatus.downloading when progress == null => formatBytes(
+        entry.received,
+      ),
       DownloadStatus.downloading =>
         '${(progress! * 100).round()}% of ${formatBytes(entry.total)}',
       DownloadStatus.failed => entry.error ?? 'Download failed',

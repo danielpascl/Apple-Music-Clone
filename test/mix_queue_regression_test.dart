@@ -45,7 +45,13 @@ void main() {
       // like a two-song loop while later rows are still playable material.
       await player.playMix(
         wonderwall,
-        source: [wonderwall, champagne, _song('c2', 'Champagne Supernova'), don, some],
+        source: [
+          wonderwall,
+          champagne,
+          _song('c2', 'Champagne Supernova'),
+          don,
+          some,
+        ],
       );
 
       expect(player.queue.map((s) => s.id), ['w', 'c', 'c2', 'd', 's']);

@@ -104,9 +104,7 @@ void main() {
   });
 
   test('unreadable data is ignored rather than thrown', () async {
-    SharedPreferences.setMockInitialValues({
-      'aria.searchHistory': '{not json',
-    });
+    SharedPreferences.setMockInitialValues({'aria.searchHistory': '{not json'});
 
     final history = await _loaded();
 

@@ -257,10 +257,7 @@ class _SummaryCard extends StatelessWidget {
                 value: countLabel(stats.daysListened),
                 label: stats.daysListened == 1 ? 'day' : 'days',
               ),
-              _Metric(
-                value: '${stats.currentStreak}',
-                label: 'day streak',
-              ),
+              _Metric(value: '${stats.currentStreak}', label: 'day streak'),
             ],
           ),
         ],
@@ -312,9 +309,8 @@ class _WeekChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final peak = days.fold<int>(
       0,
-      (max, day) => day.listened.inMilliseconds > max
-          ? day.listened.inMilliseconds
-          : max,
+      (max, day) =>
+          day.listened.inMilliseconds > max ? day.listened.inMilliseconds : max,
     );
     final brand = AppleColors.brandOf(context);
 
@@ -501,10 +497,7 @@ class _SongRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              '${stat.plays}\u00d7',
-              style: AppleText.caption(context),
-            ),
+            Text('${stat.plays}\u00d7', style: AppleText.caption(context)),
           ],
         ),
       ),
@@ -576,9 +569,9 @@ class ListeningSummaryRow extends StatelessWidget {
     return CupertinoButton(
       padding: EdgeInsets.zero,
       pressedOpacity: 0.5,
-      onPressed: () => Navigator.of(context).push(
-        CupertinoPageRoute<void>(builder: (_) => const ListeningScreen()),
-      ),
+      onPressed: () => Navigator.of(
+        context,
+      ).push(CupertinoPageRoute<void>(builder: (_) => const ListeningScreen())),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
@@ -598,12 +591,7 @@ class ListeningSummaryRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Listening',
-                style: AppleText.body(context),
-              ),
-            ),
+            Expanded(child: Text('Listening', style: AppleText.body(context))),
             Text(
               stats.hasHistory ? listeningLabel(stats.totalListened) : '—',
               style: AppleText.subhead(context),

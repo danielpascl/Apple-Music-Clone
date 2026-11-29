@@ -77,20 +77,16 @@ MockClient _radioClient(List<String> radioIds) => MockClient((req) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final list = [
-    _song('a'),
-    _song('b'),
-    _song('c'),
-    _song('d'),
-    _song('e'),
-  ];
+  final list = [_song('a'), _song('b'), _song('c'), _song('d'), _song('e')];
 
   late PlayerController player;
 
   tearDown(() => player.dispose());
 
   test('the queue is the tapped run followed by its radio', () async {
-    player = PlayerController(api: YtMusicApi(client: _radioClient(['r1', 'r2'])));
+    player = PlayerController(
+      api: YtMusicApi(client: _radioClient(['r1', 'r2'])),
+    );
 
     await player.playMix(list[1], source: list);
 
@@ -194,40 +190,43 @@ void main() {
     expect(player.queue.map((s) => s.id), ['b', 'c', 'd', 'r1']);
   });
 
-  test('a late radio never touches a queue the listener moved on from', () async {
-    // Tap "b", then tap "d" before "b"'s radio lands. The stale response must
-    // not append b's neighbours to d's queue.
-    final slow = <String, Completer<http.Response>>{};
-    player = PlayerController(
-      api: YtMusicApi(
-        client: MockClient((req) {
-          if (req.url.path.endsWith('/next')) {
-            final body = req.body;
-            final id = body.contains('b') ? 'b' : 'd';
-            return (slow[id] ??= Completer<http.Response>()).future;
-          }
-          return Future.value(http.Response('{}', 200));
-        }),
-      ),
-    );
+  test(
+    'a late radio never touches a queue the listener moved on from',
+    () async {
+      // Tap "b", then tap "d" before "b"'s radio lands. The stale response must
+      // not append b's neighbours to d's queue.
+      final slow = <String, Completer<http.Response>>{};
+      player = PlayerController(
+        api: YtMusicApi(
+          client: MockClient((req) {
+            if (req.url.path.endsWith('/next')) {
+              final body = req.body;
+              final id = body.contains('b') ? 'b' : 'd';
+              return (slow[id] ??= Completer<http.Response>()).future;
+            }
+            return Future.value(http.Response('{}', 200));
+          }),
+        ),
+      );
 
-    final first = player.playMix(list[1], source: list);
-    await Future<void>.delayed(const Duration(milliseconds: 30));
-    final second = player.playMix(list[3], source: list);
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+      final first = player.playMix(list[1], source: list);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      final second = player.playMix(list[3], source: list);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
 
-    slow['b']!.complete(_radioResponse(['stale']));
-    await first;
-    expect(
-      player.queue.map((s) => s.id),
-      isNot(contains('stale')),
-      reason: 'the first tap was superseded',
-    );
+      slow['b']!.complete(_radioResponse(['stale']));
+      await first;
+      expect(
+        player.queue.map((s) => s.id),
+        isNot(contains('stale')),
+        reason: 'the first tap was superseded',
+      );
 
-    slow['d']!.complete(_radioResponse(['fresh']));
-    await second;
-    expect(player.queue.map((s) => s.id), ['d', 'e', 'fresh']);
-  });
+      slow['d']!.complete(_radioResponse(['fresh']));
+      await second;
+      expect(player.queue.map((s) => s.id), ['d', 'e', 'fresh']);
+    },
+  );
 
   test('re-tapping the same row still fills the mix past the seeds', () async {
     // The seed queue is equal to the live order on a re-tap, so playSong takes

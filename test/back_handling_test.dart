@@ -6,14 +6,8 @@ void main() {
   // anywhere, so Android's back press reached the root navigator (one route)
   // and quit the app from any screen.
   test('a pushed screen pops first', () {
-    expect(
-      shellBackAction(canPop: true, index: 0),
-      ShellBackAction.popTab,
-    );
-    expect(
-      shellBackAction(canPop: true, index: 4),
-      ShellBackAction.popTab,
-    );
+    expect(shellBackAction(canPop: true, index: 0), ShellBackAction.popTab);
+    expect(shellBackAction(canPop: true, index: 4), ShellBackAction.popTab);
   });
 
   test('the root of a non-Home tab goes Home instead of exiting', () {
@@ -26,9 +20,6 @@ void main() {
   });
 
   test('Home at its root is the only place back leaves the app', () {
-    expect(
-      shellBackAction(canPop: false, index: 0),
-      ShellBackAction.exit,
-    );
+    expect(shellBackAction(canPop: false, index: 0), ShellBackAction.exit);
   });
 }

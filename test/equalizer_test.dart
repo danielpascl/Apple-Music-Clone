@@ -165,20 +165,23 @@ void main() {
   });
 
   group('EqualizerService without an effect', () {
-    test('an effect that never resolves is dropped instead of hanging', () async {
-      final settings = await _settings();
-      final effect = AndroidEqualizer();
-      final eq = EqualizerService(settings: settings, equalizer: effect);
-      addTearDown(eq.dispose);
+    test(
+      'an effect that never resolves is dropped instead of hanging',
+      () async {
+        final settings = await _settings();
+        final effect = AndroidEqualizer();
+        final eq = EqualizerService(settings: settings, equalizer: effect);
+        addTearDown(eq.dispose);
 
-      // No platform will ever answer `parameters`, which mimics the device
-      // that refuses to create the native effect.
-      await eq.start();
+        // No platform will ever answer `parameters`, which mimics the device
+        // that refuses to create the native effect.
+        await eq.start();
 
-      expect(eq.isSupported, isFalse);
-      expect(eq.isReady, isFalse);
-      expect(eq.error, isNotNull);
-    });
+        expect(eq.isSupported, isFalse);
+        expect(eq.isReady, isFalse);
+        expect(eq.error, isNotNull);
+      },
+    );
 
     test('reports unsupported and starts without throwing', () async {
       final settings = await _settings();
@@ -262,10 +265,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Equalizer'), findsOneWidget);
-      expect(
-        find.textContaining('equalizer is unavailable'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('equalizer is unavailable'), findsOneWidget);
       expect(find.text('Flat'), findsNothing);
     });
 

@@ -87,9 +87,11 @@ class Lrc {
       final entry = entries[i];
       if (entry.at < Duration.zero) continue;
       final next = i + 1 < entries.length ? entries[i + 1].at : null;
-      final end = next ?? (duration != null && duration > entry.at
-          ? duration
-          : entry.at + const Duration(seconds: 4));
+      final end =
+          next ??
+          (duration != null && duration > entry.at
+              ? duration
+              : entry.at + const Duration(seconds: 4));
       // Two identical timestamps mean one of them is junk; the first wins so
       // the line is not drawn twice in the same instant.
       if (lines.isNotEmpty && lines.last.start == entry.at) continue;

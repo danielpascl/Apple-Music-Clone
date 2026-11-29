@@ -93,9 +93,7 @@ void main() {
   ) async {
     usePhonePortrait(tester);
     final api = YtMusicApi(client: _client());
-    await tester.pumpWidget(
-      _harness(api, await loaded(['tulus', 'bernadya'])),
-    );
+    await tester.pumpWidget(_harness(api, await loaded(['tulus', 'bernadya'])));
     await tester.pumpAndSettle();
 
     expect(find.text('Recent Searches'), findsOneWidget);
@@ -103,7 +101,9 @@ void main() {
     expect(find.text('tulus'), findsOneWidget);
   });
 
-  testWidgets('tapping a remembered term searches for it again', (tester) async {
+  testWidgets('tapping a remembered term searches for it again', (
+    tester,
+  ) async {
     usePhonePortrait(tester);
     final api = YtMusicApi(client: _client());
     final history = await loaded(['bernadya']);
