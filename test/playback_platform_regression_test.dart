@@ -202,6 +202,30 @@ void main() {
     expect(seen, ['b', 'c', 'd', 'r1', 'r2']);
   });
 
+  test('retry reloads the source after a native load failure', () async {
+    platform.setFailLoads(true);
+    await player.playSong(_song('a'), queue: list);
+
+    expect(player.error, 'Playback failed');
+    expect(platform.totalLoadCalls, 1);
+
+    platform.setFailLoads(false);
+    final before = platform.totalLoadCalls;
+    await player.retry();
+
+    expect(player.error, isNull);
+    expect(
+      platform.totalLoadCalls,
+      greaterThan(before),
+      reason: 'retry must re-run the native load for the same current track',
+    );
+    expect(
+      player.queue.map((s) => s.id),
+      list.map((s) => s.id),
+      reason: 'retry must not throw away the queue',
+    );
+  });
+
   test('replaying the current song resumes instead of restarting it', () async {
     await player.playMix(list[1], source: list, label: 'Search');
     await Future<void>.delayed(const Duration(milliseconds: 50));

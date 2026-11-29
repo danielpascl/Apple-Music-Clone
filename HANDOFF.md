@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **458/458 passing**, debug and release APKs build.
+Last verified: analyze clean, `flutter test` **469/469 passing**, debug and release APKs build.
 
 ## Portable SSD setup
 
@@ -64,6 +64,9 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 7 | Rich artist page (SimpMusic parity) | ✅ done |
 | 8 | Four UX revisions — search history, back handling, mix ordering, screen-off audio | ✅ done |
 | 9 | Playback regression — blocking radio call in `playMix` | ✅ done |
+| 10 | Seed-loop, stuck completion and swipe-dismiss fixes | ✅ done |
+| 11 | Native platform-level playback fixes | ✅ done |
+| 12 | Retry after failed native source load | ✅ done |
 
 Video playback + subtitles (Batch 4) is an extra pillar that came out of the
 discovery half of Batch 3; see its own section below.
@@ -716,6 +719,32 @@ does not trip `depend_on_referenced_packages`.
 - `ConcatenatingAudioSource.sequence` is a live getter over `children`; it is
   not a stale snapshot, so a divergence means the *platform* failed, not that
   Dart cached an old list.
+
+## Pillar 12 — Retry after a failed native load (2026-11-29)
+
+The release APK showed `! Playback Failed, Retry` and then refused to play
+anything. The old Retry button cleared the banner and called `playSong` with
+the live queue. When the failure happened inside `setAudioSource`, the Dart
+queue and `ConcatenatingAudioSource` were already present, so `playSong` took
+its same-order fast path and never re-ran `_load`. The listener was left with
+a broken native source and no way back.
+
+`PlayerController.retry()` now reloads `current` against the existing order,
+and the error notice calls it directly. A failed native load is simulated in
+the fake platform by throwing from `load()`; the regression test proves the
+error appears, and that Retry increments the native load count without changing
+the queue. `just_audio` discards its native player after a failed load, so the
+fake platform tracks load calls globally instead of on a single player
+instance.
+
+### Pillar 12 gotchas
+
+- A failed `load` makes `just_audio` dispose and recreate its native player.
+  Per-player counters go stale; count calls at the platform level.
+- `clearError()` alone only hides the banner. Recovery must explicitly reload
+  the failed source.
+- Do not route Retry through `playSong()` when a queue already exists: its
+  same-order shortcut is deliberate and intentionally avoids reloading.
 
 ## Test-writing gotchas hit during this work
 

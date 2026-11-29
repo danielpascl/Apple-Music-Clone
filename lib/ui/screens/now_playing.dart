@@ -412,18 +412,7 @@ class _PlayerViewState extends State<_PlayerView>
                             if (player.error != null) ...[
                               _ErrorNotice(
                                 message: player.error!,
-                                onRetry: () {
-                                  player.clearError();
-                                  // Keep the mix the tap built; retrying with
-                                  // no queue would leave the listener on a
-                                  // single track.
-                                  player.playSong(
-                                    song,
-                                    queue: player.hasQueue
-                                        ? player.order
-                                        : null,
-                                  );
-                                },
+                                onRetry: player.retry,
                               ),
                               const SizedBox(height: 10),
                             ],

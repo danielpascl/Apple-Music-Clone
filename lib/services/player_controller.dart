@@ -324,6 +324,21 @@ class PlayerController extends ChangeNotifier {
   // Queue
   // ---------------------------------------------------------------------------
 
+  /// Retries the current track without replacing the queue.
+  ///
+  /// The error banner can appear after a native `setAudioSource` failure. In
+  /// that case the Dart queue and `ConcatenatingAudioSource` still exist, so
+  /// `playSong` would take its same-order fast path and never reload the source.
+  Future<void> retry() async {
+    final song = current;
+    if (song == null) {
+      clearError();
+      return;
+    }
+    _error = null;
+    await _load(song);
+  }
+
   Future<void> playSong(
     Song song, {
     List<Song>? queue,

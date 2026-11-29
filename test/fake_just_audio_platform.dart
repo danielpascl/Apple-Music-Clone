@@ -16,9 +16,23 @@ class FakeJustAudioPlatform extends JustAudioPlatform {
   /// `concatenatingInsertAll`, simulating a native insert failure.
   bool failInserts = false;
 
+  /// When true, the next `load` throws, simulating a native source failure.
+  bool failLoads = false;
+
+  /// Total loads issued across all platform instances.
+  ///
+  /// `just_audio` replaces its native player after a failed load, so tracking
+  /// the count here (rather than on one player) keeps retry assertions valid.
+  int totalLoadCalls = 0;
+
   @override
   Future<AudioPlayerPlatform> init(InitRequest request) async {
-    final player = FakeAudioPlayerPlatform(request.id)..failInserts = failInserts;
+    final player = FakeAudioPlayerPlatform(
+      request.id,
+      onLoad: () => totalLoadCalls++,
+    )
+      ..failInserts = failInserts
+      ..failLoads = failLoads;
     players[request.id] = player;
     return player;
   }
@@ -37,10 +51,20 @@ class FakeJustAudioPlatform extends JustAudioPlatform {
       p.failInserts = value;
     }
   }
+
+  void setFailLoads(bool value) {
+    failLoads = value;
+    for (final p in players.values) {
+      p.failLoads = value;
+    }
+  }
 }
 
 class FakeAudioPlayerPlatform extends AudioPlayerPlatform {
-  FakeAudioPlayerPlatform(super.id);
+  FakeAudioPlayerPlatform(super.id, {void Function()? onLoad})
+    : _onLoad = onLoad;
+
+  final void Function()? _onLoad;
 
   final _events = StreamController<PlaybackEventMessage>.broadcast();
 
@@ -53,6 +77,7 @@ class FakeAudioPlayerPlatform extends AudioPlayerPlatform {
   int currentIndex = 0;
   Duration position = Duration.zero;
   int insertCalls = 0;
+  int loadCalls = 0;
   int playCalls = 0;
   int pauseCalls = 0;
   int? nextChildCount;
@@ -60,6 +85,10 @@ class FakeAudioPlayerPlatform extends AudioPlayerPlatform {
   /// When set, `concatenatingInsertAll` throws like a native insert failure
   /// would, without touching [children].
   bool failInserts = false;
+
+  /// When set, the next `load` throws like a native source failure, without
+  /// touching [children].
+  bool failLoads = false;
 
   @override
   Stream<PlaybackEventMessage> get playbackEventMessageStream => _events.stream;
@@ -87,6 +116,11 @@ class FakeAudioPlayerPlatform extends AudioPlayerPlatform {
 
   @override
   Future<LoadResponse> load(LoadRequest request) async {
+    loadCalls++;
+    _onLoad?.call();
+    if (failLoads) {
+      throw PlatformException(code: 'load_failed');
+    }
     final source = request.audioSourceMessage;
     children
       ..clear()
