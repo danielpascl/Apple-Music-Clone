@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:file_picker/file_picker.dart';
@@ -21,6 +22,10 @@ typedef AudioPathPicker = Future<List<String>?> Function();
 /// a batch of a few hundred files would jank the UI for seconds otherwise.
 typedef AudioTagReader = Future<Map<String, Object?>?> Function(String path);
 
+/// Copies a picked file into a path the app can keep using after the picker's
+/// temporary grant ends.
+typedef AudioFileCopier = Future<String> Function(String path);
+
 /// Reads tags for every picked file, caches embedded covers, and turns the lot
 /// into [LocalTrack]s ready for [LocalLibrary.addAll].
 class LocalImporter {
@@ -28,13 +33,19 @@ class LocalImporter {
     AudioPathPicker? picker,
     AudioTagReader? reader,
     Future<Directory> Function()? artworkDirectory,
+    AudioFileCopier? copier,
+    bool? copyPickedFiles,
   }) : _picker = picker ?? _platformPicker,
        _reader = reader ?? _isolateReader,
-       _artworkDirectory = artworkDirectory ?? _defaultArtworkDirectory;
+       _artworkDirectory = artworkDirectory ?? _defaultArtworkDirectory,
+       _copier = copier ?? _defaultCopier,
+       _copyPickedFiles = copyPickedFiles ?? defaultCopyPickedFiles;
 
   final AudioPathPicker _picker;
   final AudioTagReader _reader;
   final Future<Directory> Function() _artworkDirectory;
+  final AudioFileCopier _copier;
+  final bool _copyPickedFiles;
 
   /// Null means the user backed out of the chooser.
   Future<List<String>?> pickAudioFiles() => _picker();
@@ -51,8 +62,21 @@ class LocalImporter {
     Future<Directory> artworkDirectory() async =>
         artworkDir ??= await _artworkDirectory();
     var done = 0;
-    for (final path in paths) {
-      final name = fileNameOf(path);
+    for (final pickedPath in paths) {
+      final name = fileNameOf(pickedPath);
+      var path = pickedPath;
+      if (_copyPickedFiles) {
+        try {
+          path = await _copier(pickedPath);
+        } catch (_) {
+          // On iOS the picked path may die with the picker grant. Storing it
+          // would leave a dead library row after relaunch.
+          skipped.add(name);
+          done++;
+          onProgress?.call(done, paths.length);
+          continue;
+        }
+      }
       final tags = await _reader(path);
       if (tags == null) {
         skipped.add(name);
@@ -137,8 +161,8 @@ class LocalImporter {
 
   /// Drops rows whose file has disappeared from the device.
   ///
-  /// Files are referenced where they were picked, not copied, so a cleanup by
-  /// the OS or the user leaves dead entries behind.
+  /// On iOS the copied app-support path is what remains after the picker's
+  /// temporary access ends; elsewhere the picked path is used directly.
   static Future<int> prune(LocalLibrary library) async {
     final missing = <String>[];
     for (final track in library.tracks) {
@@ -174,6 +198,26 @@ Future<Map<String, Object?>?> _isolateReader(String path) {
 Future<Directory> _defaultArtworkDirectory() async {
   final support = await getApplicationSupportDirectory();
   return Directory('${support.path}/local_artwork');
+}
+
+/// iOS file picks can point into cache or security-scoped locations that are
+/// unreadable after the picker closes. Android paths are already stable.
+final bool defaultCopyPickedFiles = !kIsWeb && Platform.isIOS;
+
+Future<String> _defaultCopier(String path) async {
+  final support = await getApplicationSupportDirectory();
+  final target = File(
+    '${support.path}/local_audio/${fnv1a(path).toRadixString(16)}${extensionOfPath(path)}',
+  );
+  if (!target.parent.existsSync()) await target.parent.create(recursive: true);
+  await File(path).copy(target.path);
+  return target.path;
+}
+
+String extensionOfPath(String path) {
+  final name = fileNameOf(path);
+  final dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.substring(dot);
 }
 
 /// Runs off the UI isolate; the result has to be a plain map of primitives and

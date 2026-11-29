@@ -22,4 +22,19 @@ void main() {
   test('Home at its root is the only place back leaves the app', () {
     expect(shellBackAction(canPop: false, index: 0), ShellBackAction.exit);
   });
+
+  test('iOS never tries to exit the app from Home', () {
+    expect(
+      shellBackAction(canPop: false, index: 0, ios: true),
+      isNot(ShellBackAction.exit),
+    );
+    expect(
+      shellBackAction(canPop: false, index: 3, ios: true),
+      ShellBackAction.goHome,
+    );
+    expect(
+      shellBackAction(canPop: true, index: 0, ios: true),
+      ShellBackAction.popTab,
+    );
+  });
 }

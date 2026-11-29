@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:aria/models/song.dart';
 import 'package:aria/ui/widgets/share_lyrics_sheet.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _song = Song(
@@ -14,7 +18,11 @@ const _song = Song(
 
 const _lines = ['Baris satu', 'Baris dua', 'Baris tiga', 'Baris empat'];
 
-Widget _harness({int? initialIndex}) => CupertinoApp(
+Widget _harness({
+  int? initialIndex,
+  Rect? sharePositionOrigin,
+  LyricsShareInvoker? shareInvoker,
+}) => CupertinoApp(
   home: Builder(
     builder: (context) => CupertinoPageScaffold(
       child: Center(
@@ -25,6 +33,8 @@ Widget _harness({int? initialIndex}) => CupertinoApp(
             lines: _lines,
             attribution: 'Sumber: LyricFind',
             initialIndex: initialIndex,
+            sharePositionOrigin: sharePositionOrigin,
+            shareInvoker: shareInvoker,
           ),
           child: const Text('open'),
         ),
@@ -33,13 +43,47 @@ Widget _harness({int? initialIndex}) => CupertinoApp(
   ),
 );
 
-Future<void> _open(WidgetTester tester, {int? initialIndex}) async {
-  await tester.pumpWidget(_harness(initialIndex: initialIndex));
+Future<void> _open(
+  WidgetTester tester, {
+  int? initialIndex,
+  Rect? sharePositionOrigin,
+  LyricsShareInvoker? shareInvoker,
+}) async {
+  await tester.pumpWidget(
+    _harness(
+      initialIndex: initialIndex,
+      sharePositionOrigin: sharePositionOrigin,
+      shareInvoker: shareInvoker,
+    ),
+  );
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
 }
 
 void main() {
+  setUp(() {
+    final temp = Directory.systemTemp.path;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async {
+            if (call.method == 'getTemporaryDirectory' ||
+                call.method == 'getApplicationSupportDirectory') {
+              return temp;
+            }
+            return null;
+          },
+        );
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        );
+  });
+
   testWidgets('the sheet opens with every line to pick from', (tester) async {
     await _open(tester);
 
@@ -115,5 +159,18 @@ void main() {
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
     expect(find.text('Select Lyrics'), findsOneWidget);
+  });
+
+  test('the iPad popover anchor reaches the platform share params', () {
+    final origin = Rect.fromLTWH(12, 34, 56, 78);
+    final params = lyricsShareParams(
+      song: _song,
+      image: XFile('aria-lyrics.png', mimeType: 'image/png'),
+      sharePositionOrigin: origin,
+    );
+
+    expect(params.sharePositionOrigin, origin);
+    expect(params.text, 'Bertahan Lama · Bernadya');
+    expect(params.files, hasLength(1));
   });
 }

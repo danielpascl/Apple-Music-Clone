@@ -15,7 +15,7 @@ Baca dokumen ini dari atas ke bawah. Butuh ~5 menit.
 | Lokasi project | `E:\code\dev\aria` |
 | Commit terakhir | lihat `git log -1` — Batch 6 sudah masuk |
 | Analyze | bersih |
-| Test suite | **418/418 lulus** |
+| Test suite | **480/480 lulus** |
 | Cache Gradle | lengkap, build offline terbukti (95 detik) |
 | SDK + emulator | lengkap di `E:`, AVD portabel, `flutter emulators` jalan |
 | Pilar 1 — Synced lyrics + romanisasi + terjemahan + share card | ✅ selesai |

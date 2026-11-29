@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:provider/provider.dart';
@@ -45,9 +48,17 @@ enum ShellBackAction {
 }
 
 /// The back-press ladder, kept pure so it can be tested without a widget tree.
-ShellBackAction shellBackAction({required bool canPop, required int index}) {
+///
+/// iOS gives the edge swipe to the OS, and apps are not supposed to exit
+/// themselves there; at Home the gesture should do nothing instead.
+ShellBackAction shellBackAction({
+  required bool canPop,
+  required int index,
+  bool? ios,
+}) {
   if (canPop) return ShellBackAction.popTab;
   if (index != 0) return ShellBackAction.goHome;
+  if (ios ?? (!kIsWeb && Platform.isIOS)) return ShellBackAction.goHome;
   return ShellBackAction.exit;
 }
 

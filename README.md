@@ -4,12 +4,12 @@
 
 # Aria
 
-**An Apple Music–style music player for Android, built with Flutter.**
+**An Apple Music–style music player for Android and iOS, built with Flutter.**
 
 [![CI](https://github.com/USER/Apple-Music-Clone/actions/workflows/ci.yml/badge.svg)](https://github.com/USER/Apple-Music-Clone/actions/workflows/ci.yml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.35-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.9-0175C2?logo=dart&logoColor=white)](https://dart.dev)
-[![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)](#)
+[![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS-3DDC84?logo=flutter&logoColor=white)](#)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Streams the full catalogue through YouTube Music's InnerTube API, with JioSaavn
@@ -58,7 +58,8 @@ for track matching and Billboard/Spotify for charts. No API keys, no accounts.
 ## Requirements
 
 - Flutter 3.35+ (Dart 3.9)
-- Android SDK 36, Java 17
+- Android: Android SDK 36, Java 17
+- iOS: macOS with Xcode, CocoaPods, and an iOS 13+ deployment target
 - No API keys required
 
 ## Run
@@ -80,6 +81,20 @@ flutter build apk --release
 The APK lands in `build/app/outputs/flutter-apk/app-release.apk`. On Windows the
 same steps run from `build_apk.bat`.
 
+### iOS (on macOS)
+
+```bash
+flutter pub get
+cd ios && pod install && cd ..
+flutter build ios --no-codesign
+```
+
+Open `ios/Runner.xcworkspace` in Xcode to choose a signing team, run on a
+simulator, or archive for a device. `Info.plist` already declares the audio
+background mode, and the Podfile targets iOS 13.0. Local files imported through
+the file picker are copied into app-support storage so they survive the picker's
+temporary access.
+
 ## Architecture
 
 ```
@@ -87,7 +102,7 @@ lib/
   models/     Song, Artist, Collection, Lyrics, HomeFeed
   services/   InnerTube + JioSaavn clients, player, library store, settings, hanzi tables
   ui/         Screens, shelves, player widgets, Apple-style theme
-test/         96 unit and widget tests
+test/         480 unit and widget tests
 design/       Figma exports the UI was built from
 ```
 

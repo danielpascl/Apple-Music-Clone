@@ -41,10 +41,14 @@ void main() {
   LocalImporter importerFor(
     Map<String, Map<String, Object?>?> tags, {
     List<String>? picked,
+    bool copyPickedFiles = false,
+    AudioFileCopier? copier,
   }) => LocalImporter(
     picker: () async => picked,
     reader: (path) async => tags[path],
     artworkDirectory: () async => artworkDir,
+    copyPickedFiles: copyPickedFiles,
+    copier: copier,
   );
 
   group('picking', () {
@@ -167,6 +171,46 @@ void main() {
       ], onProgress: (done, total) => seen.add('$done/$total'));
 
       expect(seen, ['1/2', '2/2']);
+    });
+  });
+
+  group('iOS-safe copies', () {
+    test('a copied pick is read and stored at its stable path', () async {
+      final picked = '/picker-cache/a.mp3';
+      final stable = '${artworkDir.path}/copied.mp3';
+      final copied = <String>[];
+      final importer = importerFor(
+        {stable: _tags(title: 'Copied')},
+        copyPickedFiles: true,
+        copier: (path) async {
+          copied.add(path);
+          return stable;
+        },
+      );
+
+      final outcome = await importer.read([picked]);
+
+      expect(copied, [picked]);
+      expect(outcome.added, 1);
+      expect(outcome.tracks.single.path, stable);
+      expect(outcome.tracks.single.song.id, startsWith('local:'));
+    });
+
+    test('a failed copy is skipped instead of storing a dead path', () async {
+      final progress = <String>[];
+      final importer = importerFor(
+        {'/picker-cache/a.mp3': _tags(title: 'Fallback')},
+        copyPickedFiles: true,
+        copier: (_) async => throw StateError('denied'),
+      );
+
+      final outcome = await importer.read([
+        '/picker-cache/a.mp3',
+      ], onProgress: (done, total) => progress.add('$done/$total'));
+
+      expect(outcome.added, 0);
+      expect(outcome.skipped, ['a.mp3']);
+      expect(progress, ['1/1']);
     });
   });
 

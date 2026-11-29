@@ -29,7 +29,7 @@ void main() {
 
   test('a track is pushed with the three fields the layout shows', () async {
     handled();
-    final bridge = AriaWidgetBridge();
+    final bridge = AriaWidgetBridge(platformSupported: true);
 
     await bridge.update('Sunset', 'Nova', true);
 
@@ -43,7 +43,7 @@ void main() {
 
   test('stopping playback is a separate call', () async {
     handled();
-    final bridge = AriaWidgetBridge();
+    final bridge = AriaWidgetBridge(platformSupported: true);
 
     await bridge.clear();
 
@@ -51,12 +51,31 @@ void main() {
   });
 
   test('a platform without the channel is reported as unsupported', () async {
-    final bridge = AriaWidgetBridge();
+    final bridge = AriaWidgetBridge(platformSupported: true);
 
     await expectLater(
       bridge.update('Sunset', 'Nova', true),
       throwsA(isA<MissingPluginException>()),
     );
+  });
+
+  test('a non-Android platform never calls the channel', () async {
+    final bridge = AriaWidgetBridge(platformSupported: false);
+    final controller = PlayerController(
+      api: YtMusicApi(
+        client: MockClient((_) async => http.Response('{}', 200)),
+      ),
+    );
+
+    expect(bridge.isSupported, isFalse);
+    await expectLater(bridge.update('Sunset', 'Nova', true), completes);
+
+    bridge.attach(controller);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(calls, isEmpty);
+    bridge.detach();
+    controller.dispose();
   });
 
   group('mirroring the controller', () {
@@ -67,7 +86,8 @@ void main() {
           client: MockClient((_) async => http.Response('{}', 200)),
         ),
       );
-      final bridge = AriaWidgetBridge()..attach(controller);
+      final bridge = AriaWidgetBridge(platformSupported: true)
+        ..attach(controller);
       await Future<void>.delayed(Duration.zero);
 
       expect(calls.map((c) => c.method), ['clear']);

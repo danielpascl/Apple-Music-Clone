@@ -15,6 +15,7 @@ import '../../services/player_controller.dart';
 import '../../services/yt_music_api.dart';
 import '../apple_theme.dart';
 import '../nav.dart';
+import '../widgets/ios_share_anchor.dart';
 import '../widgets/share_lyrics_sheet.dart';
 
 /// Height of the words themselves in a karaoke row.
@@ -230,7 +231,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
 
   /// Opens the line picker, preselecting the line being sung so the common case
   /// — share what you are hearing — takes one tap fewer.
-  void _share(List<String> lines) {
+  void _share(List<String> lines, Rect? sharePositionOrigin) {
     final player = playerOrNull(context, listen: false);
     final settings = context.read<AppSettings>();
     final at = (player?.position ?? Duration.zero) - settings.lyricsOffset;
@@ -250,6 +251,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
       lines: shareLines,
       attribution: _attribution,
       initialIndex: index != null && index >= 0 ? index : null,
+      sharePositionOrigin: sharePositionOrigin,
     );
   }
 
@@ -293,7 +295,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
                       ? CupertinoButton(
                           padding: EdgeInsets.zero,
                           minimumSize: const Size(36, 36),
-                          onPressed: () => _share(lines),
+                          onPressed: () => _share(lines, globalRectOf(context)),
                           child: const Icon(
                             CupertinoIcons.square_arrow_up,
                             size: 22,

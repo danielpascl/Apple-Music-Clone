@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -10,6 +11,32 @@ import '../../models/song.dart';
 import '../../services/lyrics_share.dart';
 import '../apple_theme.dart';
 import '../artwork_source.dart';
+
+/// Optional sink used by tests to inspect what would be handed to the platform
+/// share sheet. Null uses `share_plus` directly.
+typedef LyricsShareInvoker =
+    void Function({
+      required Song song,
+      required String text,
+      required Uint8List imageBytes,
+      Rect? sharePositionOrigin,
+    });
+
+/// Platform share parameters for a rendered lyrics card.
+///
+/// Kept separate from the capture so the iPad/Mac anchor can be checked
+/// without waiting on image rendering in widget tests.
+ShareParams lyricsShareParams({
+  required Song song,
+  required XFile image,
+  Rect? sharePositionOrigin,
+}) {
+  return ShareParams(
+    files: [image],
+    text: '${song.title} · ${song.artist}',
+    sharePositionOrigin: sharePositionOrigin,
+  );
+}
 
 /// Opens the share sheet for [lines], picking up to three of them.
 ///
@@ -23,6 +50,8 @@ Future<void> showShareLyrics(
   required List<String> lines,
   required String attribution,
   int? initialIndex,
+  Rect? sharePositionOrigin,
+  LyricsShareInvoker? shareInvoker,
 }) {
   return showCupertinoModalPopup<void>(
     context: context,
@@ -31,6 +60,8 @@ Future<void> showShareLyrics(
       lines: lines,
       attribution: attribution,
       initialIndex: initialIndex,
+      sharePositionOrigin: sharePositionOrigin,
+      shareInvoker: shareInvoker,
     ),
   );
 }
@@ -43,6 +74,8 @@ class ShareLyricsSheet extends StatefulWidget {
     required this.lines,
     required this.attribution,
     this.initialIndex,
+    this.sharePositionOrigin,
+    this.shareInvoker,
   });
 
   final Song song;
@@ -51,6 +84,12 @@ class ShareLyricsSheet extends StatefulWidget {
 
   /// Line to pre-select, normally the one being sung when share was tapped.
   final int? initialIndex;
+
+  /// Anchor for the iPad/Mac share popover, in global coordinates.
+  final Rect? sharePositionOrigin;
+
+  /// Test seam; production leaves this null and shares through `share_plus`.
+  final LyricsShareInvoker? shareInvoker;
 
   @override
   State<ShareLyricsSheet> createState() => _ShareLyricsSheetState();
@@ -173,14 +212,27 @@ class _ShareLyricsSheetState extends State<ShareLyricsSheet> {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) return;
 
+      final invoker = widget.shareInvoker;
+      if (invoker != null) {
+        invoker(
+          song: widget.song,
+          text: '${widget.song.title} · ${widget.song.artist}',
+          imageBytes: data.buffer.asUint8List(),
+          sharePositionOrigin: widget.sharePositionOrigin,
+        );
+        return;
+      }
+
+      final bytes = data.buffer.asUint8List();
       final file = File(
         '${Directory.systemTemp.path}${Platform.pathSeparator}aria-lyrics.png',
       );
-      await file.writeAsBytes(data.buffer.asUint8List());
+      await file.writeAsBytes(bytes);
       await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: 'image/png')],
-          text: '${widget.song.title} · ${widget.song.artist}',
+        lyricsShareParams(
+          song: widget.song,
+          image: XFile(file.path, mimeType: 'image/png'),
+          sharePositionOrigin: widget.sharePositionOrigin,
         ),
       );
     } catch (_) {

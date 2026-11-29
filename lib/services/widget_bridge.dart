@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import 'player_controller.dart';
@@ -10,23 +12,25 @@ import 'player_controller.dart';
 /// to the three strings the layout actually shows. Sends are de-duplicated on
 /// their value, because [PlayerController] notifies on every position tick.
 class AriaWidgetBridge {
-  AriaWidgetBridge({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('com.aria.player/widget');
+  AriaWidgetBridge({MethodChannel? channel, bool? platformSupported})
+    : _channel = channel ?? const MethodChannel('com.aria.player/widget'),
+      _platformSupported = platformSupported ?? (!kIsWeb && Platform.isAndroid);
 
   final MethodChannel _channel;
+  final bool _platformSupported;
 
   PlayerController? _controller;
   VoidCallback? _listener;
   String _signature = '';
   bool _supported = true;
 
-  /// The widget only exists on Android, and the channel is missing everywhere
-  /// else; the first failed call is what tells us that.
-  bool get isSupported => _supported;
+  /// The widget only exists on Android. Other platforms are disabled without
+  /// touching the channel, so iOS never logs a missing-plugin warning.
+  bool get isSupported => _platformSupported && _supported;
 
   void attach(PlayerController controller) {
     detach();
-    if (!_supported) return;
+    if (!isSupported) return;
     _controller = controller;
     _listener = _sync;
     controller.addListener(_listener!);
@@ -42,7 +46,7 @@ class AriaWidgetBridge {
 
   void _sync() {
     final controller = _controller;
-    if (controller == null) return;
+    if (controller == null || !isSupported) return;
     final song = controller.current;
     final title = song?.title ?? '';
     final artist = song?.artist ?? '';
@@ -65,12 +69,17 @@ class AriaWidgetBridge {
     );
   }
 
-  Future<void> update(String title, String artist, bool playing) =>
-      _channel.invokeMethod<void>('update', {
-        'title': title,
-        'artist': artist,
-        'playing': playing,
-      });
+  Future<void> update(String title, String artist, bool playing) {
+    if (!isSupported) return Future.value();
+    return _channel.invokeMethod<void>('update', {
+      'title': title,
+      'artist': artist,
+      'playing': playing,
+    });
+  }
 
-  Future<void> clear() => _channel.invokeMethod<void>('clear');
+  Future<void> clear() {
+    if (!isSupported) return Future.value();
+    return _channel.invokeMethod<void>('clear');
+  }
 }
