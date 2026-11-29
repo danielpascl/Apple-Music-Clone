@@ -1465,10 +1465,23 @@ class YtMusicApi {
   /// fallback rather than failing the tap.
   Future<List<Song>> songRadio(String videoId, {int limit = 40}) async {
     try {
-      return await _radioSongs(videoId, limit: limit);
+      final songs = await _radioSongs(videoId, limit: limit);
+      if (songs.isNotEmpty) return songs;
     } catch (_) {
-      return const <Song>[];
+      // Radio is best-effort; the caller falls back to the visible source.
     }
+
+    // YouTube sometimes answers `next` with an empty queue for a valid song.
+    // Rebuild the station from the dedicated radio playlist instead of making
+    // the app look like it only knows three tracks.
+    try {
+      final body = await _browse('RDAMVM$videoId');
+      final songs = _songsFromPanels(body).take(limit).toList();
+      if (songs.isNotEmpty) return songs;
+    } catch (_) {
+      // Fall through to the visible-source fallback in PlayerController.
+    }
+    return const <Song>[];
   }
 
   Future<ArtistPage?> getArtist(String id) async {

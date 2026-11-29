@@ -78,8 +78,8 @@ class _EqualizerSheet extends StatelessWidget {
               if (!eq.isSupported || eq.error != null)
                 _Notice(
                   text: eq.error == null
-                      ? 'This device does not expose a system equalizer. '
-                            'The built-in one is Android only.'
+                      ? 'The equalizer is unavailable because it can stop '
+                            'playback on some Android devices.'
                       : 'The equalizer could not be opened on this device.',
                 )
               else if (!eq.isReady)

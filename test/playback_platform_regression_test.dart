@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:aria/models/song.dart';
@@ -10,6 +11,16 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
 
 import 'fake_just_audio_platform.dart';
+
+class _PendingPlay implements PlaybackStarter {
+  int calls = 0;
+
+  @override
+  Future<void> play() {
+    calls++;
+    return Completer<void>().future;
+  }
+}
 
 Song _song(String id) => Song(
   id: id,
@@ -116,6 +127,58 @@ void main() {
   tearDown(() async {
     player.dispose();
     await audio.dispose();
+  });
+
+  test('a mix at its last child refills instead of wrapping to the first',
+      () async {
+    var nextCalls = 0;
+    final tailPlayer = PlayerController(
+      api: YtMusicApi(
+        client: MockClient((req) async {
+          if (req.url.path.endsWith('/player')) return _playerResponse();
+          if (req.url.path.endsWith('/next')) {
+            return nextCalls++ == 0
+                ? _radioResponse(radio)
+                : _radioResponse(['x1', 'x2', 'x3']);
+          }
+          return http.Response('{}', 200);
+        }),
+      ),
+      player: audio,
+    );
+    addTearDown(tailPlayer.dispose);
+    tailPlayer.bind();
+
+    await tailPlayer.playMix(list[1], source: list, label: 'Search');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final fake = platform.players.values.single;
+    fake.currentIndex = fake.children.length - 1;
+    fake.emitCompleted();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(tailPlayer.current?.id, 'x1');
+    expect(tailPlayer.currentIndex, fake.children.length - 3);
+  });
+
+  test('a never-ending play future does not strand the mix on its seeds',
+      () async {
+    final starter = _PendingPlay();
+    final blocked = PlayerController(
+      api: YtMusicApi(client: _client(radio)),
+      player: audio,
+      playbackStarter: starter,
+    );
+    addTearDown(blocked.dispose);
+    blocked.bind();
+
+    await blocked.playMix(list[1], source: list, label: 'Search');
+
+    expect(starter.calls, greaterThan(0));
+    expect(
+      blocked.queue.map((s) => s.id),
+      ['b', 'c', 'd', ...radio],
+      reason: 'the radio must fill even though play() has not completed',
+    );
   });
 
   test('radio fills the real platform sequence past the three seeds', () async {

@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **470/470 passing**, debug and release APKs build.
+Last verified: analyze clean, `flutter test` **474/474 passing**, release APK builds.
 
 ## Portable SSD setup
 
@@ -67,7 +67,8 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 10 | Seed-loop, stuck completion and swipe-dismiss fixes | ✅ done |
 | 11 | Native platform-level playback fixes | ✅ done |
 | 12 | Retry after failed native source load | ✅ done |
-| 13 | Automatic equalizer-free native playback fallback | ✅ done |
+| 13 | Native playback never depends on a device equalizer | ✅ done |
+| 14 | Three-song mix loop caused by blocking `AudioPlayer.play()` | ✅ done |
 
 Video playback + subtitles (Batch 4) is an extra pillar that came out of the
 discovery half of Batch 3; see its own section below.
@@ -312,9 +313,10 @@ exactly as they do with the screen off.
 
 ## Batch 5 — Equalizer
 
-**No native plugin is needed.** `just_audio` 0.9.46 already ships `AndroidEqualizer`,
-which drives `android.media.audiofx.Equalizer` for us. The band count is whatever the
-device exposes (5 is typical, not 10), and the range is usually ±15 dB.
+**No native plugin is needed** to model the curves, but there is no safe way to
+attach `just_audio`'s `AndroidEqualizer` in production: activation can fail
+before playback starts (see Pillar 13). The service keeps the device-independent
+curve/preset logic and is testable with an injected effect.
 
 - `lib/services/equalizer_service.dart` — `equalizerSupported` (`!kIsWeb &&
   Platform.isAndroid`), `EqualizerPreset`, `EqualizerBand`, label helpers, and a
@@ -329,18 +331,16 @@ device exposes (5 is typical, not 10), and the range is usually ±15 dB.
   `equalizerDetail(...)`.
 - Persistence: `aria.equalizer` (bool, default off) and `aria.equalizerGains`
   (comma-separated, one decimal). A corrupt string falls back to a flat curve.
-- Tests: `test/equalizer_test.dart` (21).
+- Tests: `test/equalizer_test.dart` (22).
 
 ### Equalizer-specific gotchas
 
-- **The `AudioPipeline` must be passed at construction.** `AudioPlayer`'s body calls
-  `_audioPipeline._setup(this)`, so an effect cannot be attached to an existing player.
-  `main.dart` therefore builds `AndroidEqualizer()` → `AudioPipeline` → `AudioPlayer`.
-- Effects seed to `setEnabled(false)`; `applyPreset` forces `setEnabled(true)` or
-  tapping "Bass" with the EQ off would look dead.
-- `AndroidEqualizer.parameters` only resolves **after first activation** (a song must
-  play), so the sheet has a distinct "Play a song to load the equalizer for this
-  device." state between unsupported and ready.
+- **The `AudioPipeline` is fixed at construction.** `AudioPlayer`'s body calls
+  `_audioPipeline._setup(this)`, so a broken effect cannot be detached later.
+  `main.dart` deliberately builds a plain `AudioPlayer()`.
+- `AndroidEqualizer.parameters` only resolves after platform activation. A
+  bounded wait drops the effect instead of leaving the sheet in a permanent
+  "Play a song to load the equalizer" state.
 - `setGain` writes to the device immediately for live dragging, but debounces the
   preference write by 400 ms.
 - `notifyListeners()` is guarded after `dispose()` — platform answers arrive late.
@@ -707,6 +707,11 @@ scroll extent.
 `just_audio_platform_interface` is now a direct dev dependency so the harness
 does not trip `depend_on_referenced_packages`.
 
+`test/playback_platform_regression_test.dart` grew three further cases: a radio
+fill that reaches the native platform past three seeds, `next()` walking into
+that fill, and a completed event at the last platform child. The fake platform
+models native children/inserts, not the real `play()` future.
+
 ### Pillar 11 gotchas
 
 - Pointer-up fires **before** `onHorizontalDragEnd`. Clearing `_travel` in
@@ -747,35 +752,89 @@ instance.
 - Do not route Retry through `playSong()` when a queue already exists: its
   same-order shortcut is deliberate and intentionally avoids reloading.
 
-## Pillar 13 — Equalizer-free playback fallback (2026-11-29)
+## Pillar 13 — Playback does not depend on the equalizer (2026-11-29)
 
-An earlier logcat capture showed the Android `Equalizer` created by
-`just_audio`'s pipeline throwing a `NullPointerException` from
-`getNumberOfBands()` while the player activated its platform. Because Android
-audio effects are fixed at `AudioPlayer` construction, there is no supported
-way to detach a broken equalizer from a live player.
+Logcat showed the Android `Equalizer` created by `just_audio` throwing a
+`NullPointerException` from `getNumberOfBands()` while the player activated its
+platform. `AudioEffect._activate()` runs before `setAudioSource()` and outside
+its error path, so the exception escaped as an unhandled Flutter error and left
+the duration future incomplete: the Now Playing screen showed 0:00 forever and
+the load-error fallback never fired.
 
-`PlayerController` now reports every failed `setAudioSource` through
-`onLoadError`. `_AriaAppState` handles that signal once: it marks the equalizer
-unsupported (so the UI stops offering it), replaces the `AudioPlayer` with one
-built without `AudioPipeline`, and reloads the current source. `replacePlayer()`
-rebinds the streams, reapplies loop/shuffle and volume/speed, and keeps the
-Dart queue and current position. The fallback is generic on purpose: it also
-covers transient native activation failures that are not strictly equalizer
-bugs.
+`_AriaAppState` now builds every player without `AudioPipeline`, and
+`EqualizerService` is constructed without an effect. The sheet reports it as
+unavailable instead of offering a control that can break playback. Any load
+error is still surfaced through `onLoadError`, and `PlayerController` bounds a
+`setAudioSource` call that neither completes nor errors so Retry remains
+available. `replacePlayer()` is kept for callers/tests that need a fresh native
+player; it rebinds streams, reapplies loop/shuffle and volume/speed, and keeps
+the Dart queue and position.
 
-The regression test fails a load, calls `replacePlayer()`, and proves that the
-replacement reloads the native source, clears the error, preserves the queue,
-and resumes playback. Captures that do not reproduce the equalizer crash remain
-valid evidence that the fallback should be one-shot rather than repeatedly
-rebuilt.
+The equalizer regression test proves that an effect that never publishes its
+parameters is dropped instead of leaving the sheet waiting forever.
 
-### Pillar 13 gotchas
+## Pillar 14 — non-blocking `play()` and mix tail refill (2026-11-29)
 
-- `AudioPipeline` effects cannot be added or removed after construction;
-  replacing the player is the only supported recovery path.
-- A load failure can arrive while `_error` is briefly set; the automatic
-  fallback must reload immediately so the Retry banner does not remain stale.
+A user still saw a tapped search result play only three songs in a loop after
+the equalizer fix. Live `dumpsys media_session` showed a queue size of 3. The
+radio API was healthy (`songRadio('hpSrLjc5SMs')` returned 40 songs in both US
+and ID), so the remaining bug was client-side.
+
+**Root cause.** In `just_audio` 0.9.46, `AudioPlayer.play()` awaits
+`playCompleter.future`, which completes only when playback pauses, stops or
+completes. `PlayerController._load()` awaited `play()`, so `playSong()` never
+returned while a song was playing. `playMix()` awaits `playSong()`, so
+`_extendMix()` never ran on a real device. Headless fake-platform tests missed
+it because the fake `play()` returned immediately.
+
+**Fix.** Every `play()` call in `PlayerController` goes through
+`_startPlayback()`, which starts the future but does not await it. A small
+`PlaybackStarter` seam lets tests inject a never-completing `play()` and proves
+that `playMix()` returns and extends the queue anyway.
+
+A second defence covers the case where the first radio fill is slow or empty:
+`_mixSeedId` records an active mix, and a completion with no next platform child
+calls `_finishMixTail()`. That retries `songRadio(seed, limit: 40)`, appends any
+new songs and advances into them before repeat/wrap logic. If the API still has
+no new songs, it wraps through repeat-all when enabled; otherwise it pauses so
+the session never silently restarts the same three tracks. `_mixSeedId` is
+cleared when ordinary list playback or notification replay rebuilds/reuses the
+queue, so those paths never inherit mix-tail behaviour.
+
+Regression coverage:
+- `playback_platform_regression_test.dart`: a `play()` future that never
+  completes cannot strand the mix on its three seeds.
+- `playback_platform_regression_test.dart`: a completion at the last child
+  refills from the radio instead of wrapping to the first seed.
+- `mix_queue_regression_test.dart`: duplicate-looking seeds plus an empty radio
+  still extend from the rest of the source list.
+
+**Device verification is still pending.** With a device attached, install
+`build\app\outputs\flutter-apk\app-release.apk` and check:
+
+1. Tap a search result: the tapped song starts first, not the top three rows.
+2. The native queue grows past three (`dumpsys media_session` should show
+   `queueTitle` and a size above 3).
+3. `next()` walks into the radio fill instead of repeating the seeds.
+4. Screen off / minimize / swipe-down does not stop or change the song.
+
+### Pillar 14 gotchas
+
+- Never `await AudioPlayer.play()` in a controller path that must continue;
+  `unawaited(...)` is the correct semantics for starting playback.
+- A fake native platform returning instantly from `play()` hides this class of
+  bug. Model it at the `PlaybackStarter` seam, not by editing the fake platform.
+- `_mixSeedId` must be cleared by any path that deliberately rebuilds or reuses
+  a queue; otherwise ordinary playback can trigger a radio refill on completion.
+- A tail refill must be guarded by `_tailFilling` so two completion events do
+  not append the same radio twice.
+
+### Pillar 13 gotchas (restored)
+
+- `AudioPipeline` effects are fixed at construction; there is no detach API.
+  A broken effect must never be attached in the first place.
+- Activation errors escape before `setAudioSource()`'s catch, so a load timeout
+  is needed as a last line of defence.
 - Use the last successful `autoPlay` intent when replacing a player. Reading
   `_player.playing` after a failed load reports the post-failure state, not the
   user's last transport intent.

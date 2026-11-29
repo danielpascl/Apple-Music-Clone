@@ -179,38 +179,17 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final ScrobbleService _scrobbler;
   late final SearchHistory _searchHistory;
   late final EqualizerService _equalizer;
-  bool _droppingEqualizer = false;
-  bool _equalizerFallbackTried = false;
   late final AriaWidgetBridge _widget;
   late Brightness _platformBrightness;
 
-  AudioPlayer _makeAudioPlayer() {
-    final effect = _equalizer.isSupported ? _equalizer.effect : null;
-    return AudioPlayer(
-      audioPipeline: effect == null
-          ? null
-          : AudioPipeline(
-              androidAudioEffects: <AndroidAudioEffect>[effect],
-            ),
-    );
-  }
+  AudioPlayer _makeAudioPlayer() => AudioPlayer();
 
-  /// Some loads fail because the Android audio platform was torn down while
-  /// another app held audio focus (`just_audio` throws `PlayerException(9999999)`).
-  /// Retrying on a player without the optional equalizer gives the platform a
-  /// clean activation; the queue survives the player replacement.
+  /// A failed load is surfaced by [PlayerController]; with no equalizer
+  /// attached there is nothing to rebuild, so only the UI state changes.
   Future<void> _onLoadError(Object error) async {
-    if (_droppingEqualizer || _equalizerFallbackTried) return;
-    _droppingEqualizer = true;
-    _equalizerFallbackTried = true;
-    try {
+    if (_equalizer.isSupported) {
       _equalizer.markUnsupported(error);
-      await _player.replacePlayer(_makeAudioPlayer());
       if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint('Aria: equalizer-free playback fallback failed: $e');
-    } finally {
-      _droppingEqualizer = false;
     }
   }
 
@@ -226,12 +205,10 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
       store: _downloads,
       resolveUrl: (song, {force = false}) => _api.streamUrl(song, force: force),
     )..init();
-    // The equalizer has to be part of the pipeline handed to the player's
-    // constructor; `just_audio` offers no way to attach an effect afterwards.
-    _equalizer = EqualizerService(
-      settings: _settings,
-      equalizer: equalizerSupported ? AndroidEqualizer() : null,
-    );
+    // The equalizer is never attached to the player: on some devices its
+    // activation throws before the audio source is loaded, which would leave
+    // playback stuck at 0:00. It stays off until a safe native probe exists.
+    _equalizer = EqualizerService(settings: _settings);
     _player = PlayerController(
       api: _api,
       player: _makeAudioPlayer(),

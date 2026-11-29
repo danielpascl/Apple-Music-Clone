@@ -19,10 +19,8 @@ String equalizerPresetLabel(EqualizerPreset preset) => switch (preset) {
   EqualizerPreset.custom => 'Custom',
 };
 
-/// True on the only platform where `just_audio` can drive a system equalizer.
-///
-/// Mirrors the gate inside `just_audio` itself, so the app never offers a
-/// control the audio pipeline cannot honour.
+/// Kept for callers that ask whether the platform could expose an equalizer.
+/// It is not attached to the player: see [EqualizerService].
 bool get equalizerSupported => !kIsWeb && Platform.isAndroid;
 
 /// One frequency band as the device reports it.
@@ -156,9 +154,12 @@ EqualizerPreset presetOf(
 
 /// Owns the device equalizer and the curve the listener dialled in.
 ///
-/// `just_audio` only exposes the equalizer once the audio platform is active,
-/// which happens on the first load. So [bands] stays empty until then and the
-/// sheet says so rather than showing a spinner that may never resolve.
+/// The effect is deliberately not attached to the audio pipeline: on some
+/// Android devices `just_audio` reads equalizer parameters before a usable
+/// audio session exists, which throws and prevents the audio source from ever
+/// loading. Tests can inject an effect to exercise the parameter parsing and
+/// sheet, but the app constructs this service without one.
+
 class EqualizerService extends ChangeNotifier {
   EqualizerService({required AppSettings settings, AndroidEqualizer? equalizer})
     : _settings = settings,
@@ -210,11 +211,8 @@ class EqualizerService extends ChangeNotifier {
     maxDecibels: _maxDecibels,
   );
 
-  /// Drops the effect from the pipeline and stops offering it in the UI.
-  ///
-  /// The effect list is fixed at player construction, so a failed load is
-  /// handled by rebuilding the player without it. Playback works either way;
-  /// this only removes the optional EQ on devices where it cannot start.
+  /// Stops offering the effect in the UI. The app never attaches it to the
+  /// audio pipeline, so this is purely a state change.
   void markUnsupported(Object error) {
     if (_equalizer == null) return;
     _equalizer = null;
@@ -227,14 +225,16 @@ class EqualizerService extends ChangeNotifier {
 
   /// Waits for the device parameters, then restores the saved curve.
   ///
-  /// Called once at startup. The await only completes after the first track
-  /// loads, so nothing here blocks the first frame.
+  /// Called once at startup. An effect that never activates must not leave the
+  /// sheet waiting forever, so the wait is bounded.
   Future<void> start() async {
     final effect = _equalizer;
     if (effect == null || _started) return;
     _started = true;
     try {
-      final parameters = await effect.parameters;
+      final parameters = await effect.parameters.timeout(
+        const Duration(seconds: 5),
+      );
       _minDecibels = parameters.minDecibels;
       _maxDecibels = parameters.maxDecibels;
       _handles = List<AndroidEqualizerBand>.unmodifiable(parameters.bands);
@@ -252,6 +252,7 @@ class EqualizerService extends ChangeNotifier {
       await effect.setEnabled(_settings.equalizerEnabled);
     } catch (e) {
       _error = '$e';
+      _equalizer = null;
       _started = false;
     }
     _notify();

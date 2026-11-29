@@ -74,6 +74,14 @@ List<Song> mergeMix(List<Song> seeds, List<Song> fill, {int cap = 50}) {
   return out;
 }
 
+/// The part of [AudioPlayer] used to start playback.
+///
+/// Kept separate so tests can model the real contract — `play()` completes only
+/// when playback stops — without blocking the native fake platform itself.
+abstract class PlaybackStarter {
+  Future<void> play();
+}
+
 /// Owns the single [AudioPlayer] and every queue / transport operation.
 ///
 /// The queue is published to the player as one [ConcatenatingAudioSource] of
@@ -93,20 +101,29 @@ class PlayerController extends ChangeNotifier {
     AudioPlayer? player,
     double speed = 1,
     Duration crossfade = Duration.zero,
+    Duration loadTimeout = const Duration(seconds: 15),
+    PlaybackStarter? playbackStarter,
     String? Function(Song song)? localPath,
     this.onLoadError,
-  }) : _api = api,
+  }) : _loadTimeout = loadTimeout,
+       _api = api,
        _player = player ?? AudioPlayer(),
-       _localPath = localPath,
-       _speed = speed.clamp(0.5, 2.0),
+  _playbackStarter = playbackStarter,
+       _localPath = localPath,       _speed = speed.clamp(0.5, 2.0),
        _crossfade = crossfade < Duration.zero ? Duration.zero : crossfade;
 
-  /// Reports a failed load to this callback. Used to drop a broken Android
-  /// audio effect and rebuild the native player without it.
+  /// Reports a failed load to this callback. Used to mark a rejected Android
+  /// audio effect as unavailable.
   final void Function(Object error)? onLoadError;
+
+  /// Bounds a platform load that neither completes nor errors. Some devices
+  /// leave the player at 0:00 forever when an audio effect fails during
+  /// activation, before `just_audio` gets to load the audio source.
+  final Duration _loadTimeout;
 
   final YtMusicApi _api;
   AudioPlayer _player;
+  final PlaybackStarter? _playbackStarter;
   final String? Function(Song song)? _localPath;
   final _random = Random();
 
@@ -121,6 +138,8 @@ class PlayerController extends ChangeNotifier {
   int _loadToken = 0;
   int _mixToken = 0;
   final _mixPending = <String>{};
+  bool _tailFilling = false;
+  String? _mixSeedId;
   bool _completed = false;
   bool _lastAutoPlay = true;
   String? _error;
@@ -249,6 +268,24 @@ class PlayerController extends ChangeNotifier {
     _player.setSpeed(_speed);
   }
 
+  /// Starts playback without waiting for it to end.
+  ///
+  /// `AudioPlayer.play()` only completes when playback stops, pauses or runs
+  /// out, so awaiting it stalls every caller behind it until the track is
+  /// over. That silently broke the mix: `_load` awaited `play()`, so
+  /// `playSong` never returned, so `playMix` never reached the radio fill and
+  /// the queue stayed on its three seeds. It also held back `_prefetchNext`
+  /// and the notify that follows it.
+  void _startPlayback() {
+    final starter = _playbackStarter;
+    final play = starter == null ? _player.play() : starter.play();
+    unawaited(
+      play.catchError((Object error, StackTrace stack) {
+        debugPrint('Aria: could not start playback: $error\n$stack');
+      }),
+    );
+  }
+
   /// Pushes [effectiveVolume] to the platform, skipping redundant calls.
   ///
   /// Called on every position tick, so the guard against a no-op write matters:
@@ -302,7 +339,7 @@ class PlayerController extends ChangeNotifier {
 
     if (_repeat == RepeatMode.one) {
       _player.seek(Duration.zero);
-      _player.play();
+      _startPlayback();
       return;
     }
 
@@ -316,14 +353,62 @@ class PlayerController extends ChangeNotifier {
       return;
     }
 
+    // A mix can still be waiting on its radio when the last seed ends, and a
+    // failed radio leaves a three-song queue. Refilling before wrapping is what
+    // stops the mix from restarting itself, which the listener heard as the
+    // same three tracks on repeat.
+    if (_mixSeedId != null) {
+      unawaited(_finishMixTail());
+      return;
+    }
+
     if (_repeat == RepeatMode.all) {
       _player.seek(Duration.zero, index: 0);
-      _player.play();
+      _startPlayback();
       return;
     }
     _player.pause();
     _player.seek(Duration.zero, index: 0);
     _notifyThrottled(immediate: true);
+  }
+
+  /// Refills the mix, or applies the normal end-of-queue behaviour when
+  /// nothing could be added.
+  Future<void> _finishMixTail() async {
+    if (await _refillMixTail()) return;
+    if (_disposed || _order.isEmpty) return;
+    if (_repeat == RepeatMode.all) {
+      _player.seek(Duration.zero, index: 0);
+      _startPlayback();
+      return;
+    }
+    _player.pause();
+    _player.seek(Duration.zero, index: 0);
+    _notifyThrottled(immediate: true);
+  }
+
+  /// Appends the seed's radio to a mix that ran out, and continues playing.
+  ///
+  /// Returns true when the queue grew, so the caller knows not to wrap.
+  Future<bool> _refillMixTail() async {
+    final seed = _mixSeedId;
+    if (seed == null || _tailFilling) return false;
+    _tailFilling = true;
+    try {
+      final fill = await _api.songRadio(seed, limit: 40);
+      if (_disposed) return false;
+      final merged = mergeMix(_order, fill);
+      if (merged.length <= _order.length) return false;
+      await _appendMix(merged.sublist(_order.length));
+      if (_disposed) return false;
+      if (_player.hasNext) unawaited(_player.seekToNext());
+      return true;
+    } catch (e) {
+      debugPrint('Aria: could not refill the mix tail: $e');
+      return false;
+    } finally {
+      _tailFilling = false;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -402,11 +487,12 @@ class PlayerController extends ChangeNotifier {
       // re-invoke playSong for the track that is already current. Seeking to
       // zero made it look like the song changed (or restarted from the top).
       final alreadyCurrent = at == _index;
+      _mixSeedId = null;
       _index = at;
       if (!alreadyCurrent) {
         await _player.seek(Duration.zero, index: at);
       }
-      if (!_player.playing) await _player.play();
+      if (!_player.playing) _startPlayback();
       _prefetchNext();
       _notifyThrottled(immediate: true);
       return;
@@ -417,6 +503,7 @@ class PlayerController extends ChangeNotifier {
       ..clear()
       ..addAll(list);
     _sourceLabel = label;
+    _mixSeedId = null;
     _rebuildOrder(anchor: song);
     await _load(current ?? song);
   }
@@ -446,6 +533,7 @@ class PlayerController extends ChangeNotifier {
     // extended afterwards instead, so a slow or unreachable radio can delay
     // the tail of the mix but never the first note.
     await playSong(song, queue: seeds, label: label, shuffle: shuffle);
+    _mixSeedId = song.id;
 
     // A re-tap can hit playSong's "already the live queue" shortcut, which
     // deliberately leaves _mixToken alone. That used to skip the extension and
@@ -599,7 +687,7 @@ class PlayerController extends ChangeNotifier {
       _appliedVolume = -1;
       await _player.setSpeed(_speed);
       _applyGain();
-      if (wasPlaying) await _player.play();
+      if (wasPlaying) _startPlayback();
       _prefetchNext();
     } catch (e, st) {
       debugPrint('Aria: could not rebuild the queue: $e\n$st');
@@ -724,7 +812,7 @@ class PlayerController extends ChangeNotifier {
         concat,
         initialIndex: index,
         initialPosition: position ?? Duration.zero,
-      );
+      ).timeout(_loadTimeout);
       // A newer load superseded this one while the platform was loading.
       if (token != _loadToken) return;
 
@@ -738,7 +826,7 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
 
       _lastAutoPlay = autoPlay;
-      if (autoPlay) await _player.play();
+      if (autoPlay) _startPlayback();
       _prefetchNext();
     } catch (e, st) {
       debugPrint('Aria: playback failed for ${song.id}: $e\n$st');
@@ -773,7 +861,7 @@ class PlayerController extends ChangeNotifier {
       if (_player.processingState == ProcessingState.completed) {
         await _player.seek(Duration.zero);
       }
-      await _player.play();
+      _startPlayback();
     }
     _notifyThrottled(immediate: true);
   }
@@ -1003,7 +1091,7 @@ class PlayerController extends ChangeNotifier {
       _reordering = false;
     }
 
-    if (wasPlaying && !_player.playing) await _player.play();
+    if (wasPlaying && !_player.playing) _startPlayback();
     _prefetchNext();
     _notifyThrottled(immediate: true);
   }
