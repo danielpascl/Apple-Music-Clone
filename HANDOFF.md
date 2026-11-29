@@ -3,7 +3,7 @@
 State of the "Amati, Tiru, Modifikasi" upgrade (reference: SimpMusic, Kotlin/Compose),
 executed against the Flutter app `Aria`. Design language stays **Apple Music (Cupertino)**.
 
-Last verified: analyze clean, `flutter test` **469/469 passing**, debug and release APKs build.
+Last verified: analyze clean, `flutter test` **470/470 passing**, debug and release APKs build.
 
 ## Portable SSD setup
 
@@ -67,6 +67,7 @@ still resolve. Use `curl.exe` (not `curl`, which is aliased to `Invoke-WebReques
 | 10 | Seed-loop, stuck completion and swipe-dismiss fixes | ✅ done |
 | 11 | Native platform-level playback fixes | ✅ done |
 | 12 | Retry after failed native source load | ✅ done |
+| 13 | Automatic equalizer-free native playback fallback | ✅ done |
 
 Video playback + subtitles (Batch 4) is an extra pillar that came out of the
 discovery half of Batch 3; see its own section below.
@@ -745,6 +746,39 @@ instance.
   the failed source.
 - Do not route Retry through `playSong()` when a queue already exists: its
   same-order shortcut is deliberate and intentionally avoids reloading.
+
+## Pillar 13 — Equalizer-free playback fallback (2026-11-29)
+
+An earlier logcat capture showed the Android `Equalizer` created by
+`just_audio`'s pipeline throwing a `NullPointerException` from
+`getNumberOfBands()` while the player activated its platform. Because Android
+audio effects are fixed at `AudioPlayer` construction, there is no supported
+way to detach a broken equalizer from a live player.
+
+`PlayerController` now reports every failed `setAudioSource` through
+`onLoadError`. `_AriaAppState` handles that signal once: it marks the equalizer
+unsupported (so the UI stops offering it), replaces the `AudioPlayer` with one
+built without `AudioPipeline`, and reloads the current source. `replacePlayer()`
+rebinds the streams, reapplies loop/shuffle and volume/speed, and keeps the
+Dart queue and current position. The fallback is generic on purpose: it also
+covers transient native activation failures that are not strictly equalizer
+bugs.
+
+The regression test fails a load, calls `replacePlayer()`, and proves that the
+replacement reloads the native source, clears the error, preserves the queue,
+and resumes playback. Captures that do not reproduce the equalizer crash remain
+valid evidence that the fallback should be one-shot rather than repeatedly
+rebuilt.
+
+### Pillar 13 gotchas
+
+- `AudioPipeline` effects cannot be added or removed after construction;
+  replacing the player is the only supported recovery path.
+- A load failure can arrive while `_error` is briefly set; the automatic
+  fallback must reload immediately so the Retry banner does not remain stale.
+- Use the last successful `autoPlay` intent when replacing a player. Reading
+  `_player.playing` after a failed load reports the post-failure state, not the
+  user's last transport intent.
 
 ## Test-writing gotchas hit during this work
 

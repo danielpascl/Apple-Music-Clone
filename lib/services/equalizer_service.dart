@@ -165,7 +165,7 @@ class EqualizerService extends ChangeNotifier {
       _equalizer = equalizer;
 
   final AppSettings _settings;
-  final AndroidEqualizer? _equalizer;
+  AndroidEqualizer? _equalizer;
 
   List<AndroidEqualizerBand> _handles = const <AndroidEqualizerBand>[];
   List<EqualizerBand> _bands = const <EqualizerBand>[];
@@ -179,7 +179,10 @@ class EqualizerService extends ChangeNotifier {
 
   /// False on every platform without a system equalizer, and in tests that do
   /// not inject one.
-  bool get isSupported => _equalizer != null;
+  bool get isSupported => _equalizer != null && _error == null;
+
+  /// The native effect, while the device still supports it.
+  AndroidEqualizer? get effect => _equalizer;
 
   /// The device's bands, empty until playback has activated the platform.
   List<EqualizerBand> get bands => _bands;
@@ -206,6 +209,21 @@ class EqualizerService extends ChangeNotifier {
     minDecibels: _minDecibels,
     maxDecibels: _maxDecibels,
   );
+
+  /// Drops the effect from the pipeline and stops offering it in the UI.
+  ///
+  /// The effect list is fixed at player construction, so a failed load is
+  /// handled by rebuilding the player without it. Playback works either way;
+  /// this only removes the optional EQ on devices where it cannot start.
+  void markUnsupported(Object error) {
+    if (_equalizer == null) return;
+    _equalizer = null;
+    _error = '$error';
+    _handles = const <AndroidEqualizerBand>[];
+    _bands = const <EqualizerBand>[];
+    _gains = const <double>[];
+    _notify();
+  }
 
   /// Waits for the device parameters, then restores the saved curve.
   ///

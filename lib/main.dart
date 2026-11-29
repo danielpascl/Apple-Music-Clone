@@ -179,8 +179,40 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final ScrobbleService _scrobbler;
   late final SearchHistory _searchHistory;
   late final EqualizerService _equalizer;
+  bool _droppingEqualizer = false;
+  bool _equalizerFallbackTried = false;
   late final AriaWidgetBridge _widget;
   late Brightness _platformBrightness;
+
+  AudioPlayer _makeAudioPlayer() {
+    final effect = _equalizer.isSupported ? _equalizer.effect : null;
+    return AudioPlayer(
+      audioPipeline: effect == null
+          ? null
+          : AudioPipeline(
+              androidAudioEffects: <AndroidAudioEffect>[effect],
+            ),
+    );
+  }
+
+  /// Some loads fail because the Android audio platform was torn down while
+  /// another app held audio focus (`just_audio` throws `PlayerException(9999999)`).
+  /// Retrying on a player without the optional equalizer gives the platform a
+  /// clean activation; the queue survives the player replacement.
+  Future<void> _onLoadError(Object error) async {
+    if (_droppingEqualizer || _equalizerFallbackTried) return;
+    _droppingEqualizer = true;
+    _equalizerFallbackTried = true;
+    try {
+      _equalizer.markUnsupported(error);
+      await _player.replacePlayer(_makeAudioPlayer());
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint('Aria: equalizer-free playback fallback failed: $e');
+    } finally {
+      _droppingEqualizer = false;
+    }
+  }
 
   @override
   void initState() {
@@ -196,22 +228,20 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     )..init();
     // The equalizer has to be part of the pipeline handed to the player's
     // constructor; `just_audio` offers no way to attach an effect afterwards.
-    final equalizer = equalizerSupported ? AndroidEqualizer() : null;
+    _equalizer = EqualizerService(
+      settings: _settings,
+      equalizer: equalizerSupported ? AndroidEqualizer() : null,
+    );
     _player = PlayerController(
       api: _api,
-      player: AudioPlayer(
-        audioPipeline: equalizer == null
-            ? null
-            : AudioPipeline(
-                androidAudioEffects: <AndroidAudioEffect>[equalizer],
-              ),
-      ),
+      player: _makeAudioPlayer(),
       speed: _settings.playbackSpeed,
       crossfade: _settings.crossfade,
       // Asked per track, so a finished download is used from the next load on.
       // Imported files come from device storage and are played in place.
       localPath: (song) =>
           _downloadManager.readyPath(song) ?? _local.pathOf(song),
+      onLoadError: (error) => _onLoadError(error),
     )..bind();
     // The media session mirrors the player; it is attached only once the
     // player exists, and the stores it browses are already constructed.
@@ -224,7 +254,6 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _widget = AriaWidgetBridge()..attach(_player);
     // The bands only exist once the audio platform is up, which happens on the
     // first load, so this resolves later than initState returns.
-    _equalizer = EqualizerService(settings: _settings, equalizer: equalizer);
     _equalizer.start();
     // A file picked in an earlier run can be moved or deleted before the next
     // one, so the saved rows are pruned against the disk once they are decoded.

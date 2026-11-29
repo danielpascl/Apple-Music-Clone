@@ -226,6 +226,28 @@ void main() {
     );
   });
 
+  test('a failed load can rebuild the player and preserve playback', () async {
+    platform.setFailLoads(true);
+    await player.playSong(_song('a'), queue: list);
+    expect(player.error, 'Playback failed');
+
+    final replacement = AudioPlayer(androidApplyAudioAttributes: false);
+    final loadsBefore = platform.totalLoadCalls;
+    platform.setFailLoads(false);
+    await player.replacePlayer(replacement);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(player.error, isNull);
+    expect(
+      platform.totalLoadCalls,
+      greaterThan(loadsBefore),
+      reason: 'the replacement player must reload the current source',
+    );
+    expect(player.queue.map((s) => s.id), list.map((s) => s.id));
+    expect(player.isPlaying, isTrue);
+    expect(platform.players, isNotEmpty);
+  });
+
   test('replaying the current song resumes instead of restarting it', () async {
     await player.playMix(list[1], source: list, label: 'Search');
     await Future<void>.delayed(const Duration(milliseconds: 50));

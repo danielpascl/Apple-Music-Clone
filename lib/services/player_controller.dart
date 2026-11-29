@@ -94,14 +94,19 @@ class PlayerController extends ChangeNotifier {
     double speed = 1,
     Duration crossfade = Duration.zero,
     String? Function(Song song)? localPath,
+    this.onLoadError,
   }) : _api = api,
        _player = player ?? AudioPlayer(),
        _localPath = localPath,
        _speed = speed.clamp(0.5, 2.0),
        _crossfade = crossfade < Duration.zero ? Duration.zero : crossfade;
 
+  /// Reports a failed load to this callback. Used to drop a broken Android
+  /// audio effect and rebuild the native player without it.
+  final void Function(Object error)? onLoadError;
+
   final YtMusicApi _api;
-  final AudioPlayer _player;
+  AudioPlayer _player;
   final String? Function(Song song)? _localPath;
   final _random = Random();
 
@@ -117,6 +122,7 @@ class PlayerController extends ChangeNotifier {
   int _mixToken = 0;
   final _mixPending = <String>{};
   bool _completed = false;
+  bool _lastAutoPlay = true;
   String? _error;
   bool _shuffle = false;
   RepeatMode _repeat = RepeatMode.off;
@@ -323,6 +329,36 @@ class PlayerController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Queue
   // ---------------------------------------------------------------------------
+
+  /// Rebinds the transport streams and settings to a replacement player.
+  ///
+  /// Used when an Android audio effect cannot be initialised: `just_audio`
+  /// attaches effects from the player's constructor, so the only way to drop a
+  /// broken effect is to build a fresh player without its pipeline.
+  Future<void> replacePlayer(AudioPlayer next) async {
+    if (next == _player) return;
+    final wasPlaying = _lastAutoPlay;
+    final where = _player.position;
+    _stateSub?.cancel();
+    _positionSub?.cancel();
+    _indexSub?.cancel();
+    _stateSub = null;
+    _positionSub = null;
+    _indexSub = null;
+    await _player.dispose();
+    _player = next;
+    bind();
+    await _player.setLoopMode(switch (_repeat) {
+      RepeatMode.off => LoopMode.off,
+      RepeatMode.all => LoopMode.all,
+      RepeatMode.one => LoopMode.one,
+    });
+    await _player.setShuffleModeEnabled(_shuffle);
+    final song = current;
+    if (song != null) {
+      await _load(song, position: where, autoPlay: wasPlaying);
+    }
+  }
 
   /// Retries the current track without replacing the queue.
   ///
@@ -701,11 +737,13 @@ class PlayerController extends ChangeNotifier {
       _applyGain();
       notifyListeners();
 
+      _lastAutoPlay = autoPlay;
       if (autoPlay) await _player.play();
       _prefetchNext();
     } catch (e, st) {
       debugPrint('Aria: playback failed for ${song.id}: $e\n$st');
       if (token != _loadToken) return;
+      onLoadError?.call(e);
       _loading = false;
       _error = 'Playback failed';
       notifyListeners();
