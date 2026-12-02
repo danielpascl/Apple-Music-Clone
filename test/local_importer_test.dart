@@ -320,7 +320,11 @@ void main() {
     });
 
     test('artwork URIs use forward slashes', () {
-      expect(fileUriOf(r'C:\art\a.jpg'), startsWith('file:///'));
+      // `Uri.file` reads the path in the host platform's style, so the
+      // `file:///` prefix is only guaranteed for a path of the host platform.
+      // A Windows path on macOS/Linux is escaped instead of resolved.
+      expect(fileUriOf('/var/mobile/art/a.jpg'), startsWith('file:///'));
+      expect(fileUriOf('/var/mobile/art/a.jpg'), isNot(contains(r'\')));
       expect(fileUriOf(r'C:\art\a.jpg'), isNot(contains(r'\')));
     });
   });
