@@ -102,7 +102,8 @@ whole thing works from Windows:
 
 1. Push the repo to GitHub (public or private).
 2. Run **Actions → iOS IPA → Run workflow**, or push a `v*` tag.
-3. Download `aria-ipa-<run number>` from the run's artifacts.
+3. Open the finished run and download `aria-ipa-<run number>` from
+   **Artifacts**; the zip contains `aria-unsigned.ipa`.
 
 Unsigned IPAs cannot be installed by double-clicking. They are re-signed on the
 device or by a sideloading tool (AltStore, SideStore, Sideloadly) with your own
