@@ -55,6 +55,10 @@ app.*.map.json
 /.tmp*/
 __pycache__/
 
+# iOS packaging scratch (produced by .github/workflows/ios.yml)
+/Payload/
+*.ipa
+
 # OS noise
 Thumbs.db
 desktop.ini

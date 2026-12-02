@@ -1,0 +1,119 @@
+name: iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: Optional version name override (e.g. 1.0.1)
+        required: false
+        type: string
+      run_tests:
+        description: Run analyze + tests before building
+        required: false
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.35.7
+  XCODE_VERSION: '16.4'
+
+jobs:
+  ipa:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          preferred="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ -d "$preferred" ]; then
+            sudo xcode-select -s "$preferred"
+          else
+            fallback="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$fallback" ]; then
+              echo "::warning::Xcode ${XCODE_VERSION} not found, falling back to ${fallback}"
+              sudo xcode-select -s "$fallback"
+            else
+              echo "::warning::No Xcode 16.x found, using the runner default"
+            fi
+          fi
+          ls /Applications | grep -i '^Xcode' || true
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Show toolchain
+        run: |
+          flutter --version
+          pod --version
+
+      - name: Analyze
+        if: github.event_name != 'workflow_dispatch' || inputs.run_tests
+        run: flutter analyze lib test
+
+      - name: Test
+        if: github.event_name != 'workflow_dispatch' || inputs.run_tests
+        run: flutter test --reporter expanded
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd ios
+          pod install
+          cd ..
+
+      # --no-codesign keeps this usable without an Apple Developer account.
+      # Signing happens later on the device (AltStore/SideStore/Sideloadly)
+      # or in a separate signed workflow.
+      - name: Build iOS app
+        env:
+          BUILD_NAME: ${{ inputs.build_name }}
+        run: |
+          args=(--release --no-codesign --build-number "${{ github.run_number }}")
+          if [ -n "$BUILD_NAME" ]; then
+            args+=(--build-name "$BUILD_NAME")
+          fi
+          flutter build ios "${args[@]}"
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP=build/ios/iphoneos/Runner.app
+          test -d "$APP"
+          rm -rf Payload aria-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/Runner.app
+          # Fail loudly if the bundle is incomplete.
+          test -f Payload/Runner.app/Info.plist
+          test -f Payload/Runner.app/Runner
+          test -d Payload/Runner.app/Frameworks
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/Runner.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/Runner.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Payload/Runner.app/Info.plist
+          zip -qryX aria-unsigned.ipa Payload
+          unzip -l aria-unsigned.ipa | tail -n 3
+          ls -lh aria-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: aria-ipa-${{ github.run_number }}
+          path: aria-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

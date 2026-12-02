@@ -95,6 +95,25 @@ background mode, and the Podfile targets iOS 13.0. Local files imported through
 the file picker are copied into app-support storage so they survive the picker's
 temporary access.
 
+### iOS without a Mac (GitHub Actions)
+
+`.github/workflows/ios.yml` builds an **unsigned** IPA on a macOS runner, so the
+whole thing works from Windows:
+
+1. Push the repo to GitHub (public or private).
+2. Run **Actions → iOS IPA → Run workflow**, or push a `v*` tag.
+3. Download `aria-ipa-<run number>` from the run's artifacts.
+
+Unsigned IPAs cannot be installed by double-clicking. They are re-signed on the
+device or by a sideloading tool (AltStore, SideStore, Sideloadly) with your own
+Apple ID, which is free for a personal 7-day certificate. Because the app is
+personal and not going to the App Store, that is all that is needed.
+
+To produce a signed IPA in CI instead, add your signing certificate and
+provisioning profile as repository secrets and switch the build step to an
+`exportOptions.plist` archive with `--export-method development` or
+`ad-hoc`. Keep those secrets out of the repo.
+
 ## Architecture
 
 ```
