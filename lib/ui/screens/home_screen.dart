@@ -149,8 +149,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         slivers: [
           CupertinoSliverNavigationBar(
             largeTitle: const Wordmark(height: 26),
-            backgroundColor: AppleColors.backgroundOf(context),
-            border: null,
+            backgroundColor: AppleColors.backgroundOf(
+              context,
+            ).withValues(alpha: 0.78),
+            border: Border(
+              bottom: BorderSide(
+                color: AppleColors.separatorOf(context).withValues(alpha: 0.36),
+                width: 0.35,
+              ),
+            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

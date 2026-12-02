@@ -66,15 +66,13 @@ class AriaTabBar extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(30),
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          filter: ui.ImageFilter.blur(sigmaX: 30, sigmaY: 30),
           child: Container(
             height: 62,
             decoration: BoxDecoration(
-              // Opaque enough that labels never compete with the artwork
-              // scrolling underneath, translucent enough to read as glass.
               color: dark
-                  ? const Color(0xFF16161A).withValues(alpha: 0.9)
-                  : const Color(0xFFFAFAFC).withValues(alpha: 0.93),
+                  ? const Color(0xFF16161A).withValues(alpha: 0.68)
+                  : const Color(0xFFFAFAFC).withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(30),
               border: Border.all(
                 color: dark ? const Color(0x1FFFFFFF) : const Color(0x14000000),

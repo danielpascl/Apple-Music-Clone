@@ -40,3 +40,24 @@ flutter:
   assets:
     - assets/logo_light.png
     - assets/logo_dark.png
+  fonts:
+    - family: Helvetica
+      fonts:
+        - asset: assets/fonts/Helvetica.ttf
+          weight: 400
+        - asset: assets/fonts/helvetica-light-587ebe5a59211.ttf
+          weight: 300
+        - asset: assets/fonts/Helvetica-Oblique.ttf
+          style: italic
+        - asset: assets/fonts/Helvetica-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Helvetica-BoldOblique.ttf
+          weight: 700
+          style: italic
+    - family: HelveticaCompressed
+      fonts:
+        - asset: assets/fonts/helvetica-compressed-5871d14b6903a.otf
+    - family: HelveticaRounded
+      fonts:
+        - asset: assets/fonts/helvetica-rounded-bold-5871d05ead8de.otf
+          weight: 700

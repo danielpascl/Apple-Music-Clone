@@ -138,6 +138,7 @@ class AppleText {
     double spacing, [
     Color? color,
   ]) => TextStyle(
+    fontFamily: AriaTheme.fontFamily,
     fontSize: size,
     fontWeight: weight,
     letterSpacing: spacing,
@@ -149,6 +150,8 @@ class AppleText {
 /// Ready-made [CupertinoThemeData] for both appearances.
 class AriaTheme {
   const AriaTheme._();
+
+  static const fontFamily = 'Helvetica';
 
   static CupertinoThemeData light() => _build(Brightness.light);
   static CupertinoThemeData dark() => _build(Brightness.dark);
@@ -170,20 +173,28 @@ class AriaTheme {
       scaffoldBackgroundColor: bg,
       barBackgroundColor: bg,
       textTheme: CupertinoTextThemeData(
-        textStyle: TextStyle(fontSize: 17, letterSpacing: -0.4, color: fg),
+        textStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 17,
+          letterSpacing: -0.4,
+          color: fg,
+        ),
         navLargeTitleTextStyle: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 34,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.37,
           color: fg,
         ),
         navTitleTextStyle: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 17,
           fontWeight: FontWeight.w600,
           letterSpacing: -0.4,
           color: fg,
         ),
         navActionTextStyle: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 17,
           letterSpacing: -0.4,
           color: brandColor,

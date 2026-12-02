@@ -50,8 +50,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         return CupertinoPageScaffold(
           backgroundColor: AppleColors.backgroundOf(context),
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
+            duration: const Duration(milliseconds: 340),
             switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: _playerContentTransition,
             child: _showQueue
                 ? _QueueView(
                     key: const ValueKey('queue'),
@@ -69,6 +71,19 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       },
     );
   }
+}
+
+Widget _playerContentTransition(Widget child, Animation<double> animation) {
+  return FadeTransition(
+    opacity: animation,
+    child: SlideTransition(
+      position: Tween<Offset>(
+        begin: const Offset(0, 0.025),
+        end: Offset.zero,
+      ).animate(animation),
+      child: child,
+    ),
+  );
 }
 
 Future<void> openNowPlaying(BuildContext context) {
@@ -316,7 +331,7 @@ class _PlayerViewState extends State<_PlayerView>
     return Stack(
       fit: StackFit.expand,
       children: [
-        ArtworkBackdrop(imageUrl: song.imageUrl, opacity: 0.93),
+        ArtworkBackdrop(imageUrl: song.imageUrl, opacity: 0.72),
         Listener(
           onPointerDown: _onPointerDown,
           onPointerMove: _onPointerMove,
@@ -354,37 +369,70 @@ class _PlayerViewState extends State<_PlayerView>
                         child: Column(
                           children: [
                             const SizedBox(height: 4),
-                            if (context.watch<AppSettings>().videoEnabled)
-                              VideoStage(
-                                song: song,
-                                player: player,
-                                size: _artSize(context),
-                              )
-                            else
-                              AlbumArt(
-                                imageUrl: song.imageUrl,
-                                size: _artSize(context),
-                                radius: 12,
-                                shadow: true,
-                              ),
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 360),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: ScaleTransition(
+                                      scale: Tween<double>(
+                                        begin: 0.97,
+                                        end: 1,
+                                      ).animate(animation),
+                                      child: child,
+                                    ),
+                                  ),
+                              child: context.watch<AppSettings>().videoEnabled
+                                  ? VideoStage(
+                                      key: ValueKey('video-${song.id}'),
+                                      song: song,
+                                      player: player,
+                                      size: _artSize(context),
+                                    )
+                                  : AlbumArt(
+                                      key: ValueKey('art-${song.id}'),
+                                      imageUrl: song.imageUrl,
+                                      size: _artSize(context),
+                                      radius: 12,
+                                      shadow: true,
+                                    ),
+                            ),
                             const SizedBox(height: 30),
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        song.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppleText.title2(context),
+                                  child: AnimatedSize(
+                                    duration: const Duration(milliseconds: 260),
+                                    curve: Curves.easeOutCubic,
+                                    alignment: Alignment.topLeft,
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 300,
                                       ),
-                                      const SizedBox(height: 3),
-                                      _ArtistLink(song: song),
-                                    ],
+                                      switchInCurve: Curves.easeOutCubic,
+                                      switchOutCurve: Curves.easeInCubic,
+                                      transitionBuilder:
+                                          _playerContentTransition,
+                                      child: SizedBox(
+                                        key: ValueKey(song.id),
+                                        width: double.infinity,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            _NowPlayingTitle(
+                                              title: song.title,
+                                              style: AppleText.title2(context),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            _ArtistLink(song: song),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
@@ -445,6 +493,139 @@ class _PlayerViewState extends State<_PlayerView>
   }
 }
 
+class _NowPlayingTitle extends StatefulWidget {
+  const _NowPlayingTitle({required this.title, required this.style});
+
+  final String title;
+  final TextStyle style;
+
+  @override
+  State<_NowPlayingTitle> createState() => _NowPlayingTitleState();
+}
+
+class _NowPlayingTitleState extends State<_NowPlayingTitle>
+    with SingleTickerProviderStateMixin {
+  static const _gap = 48.0;
+  static const _pixelsPerSecond = 38.0;
+  static const _pauseFraction = 0.12;
+
+  late final AnimationController _controller = AnimationController(vsync: this);
+  double? _configuredTravel;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _configureMarquee(double travel) {
+    if (_configuredTravel != null && (_configuredTravel! - travel).abs() < 1) {
+      return;
+    }
+    _configuredTravel = travel;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _controller.stop();
+      if (travel <= 0) {
+        _controller.value = 0;
+        return;
+      }
+      _controller
+        ..duration = Duration(
+          milliseconds: ((travel / _pixelsPerSecond + 1) * 1000).round(),
+        )
+        ..value = 0
+        ..repeat();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final painter = TextPainter(
+      text: TextSpan(text: widget.title, style: widget.style),
+      textDirection: direction,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final overflow = width.isFinite ? painter.width - width : 0.0;
+        if (overflow <= 1) {
+          _configureMarquee(0);
+          return SizedBox(
+            width: width,
+            child: Text(
+              widget.title,
+              textAlign: TextAlign.start,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+              style: widget.style,
+            ),
+          );
+        }
+
+        final travel = painter.width + _gap;
+        _configureMarquee(travel);
+        return ClipRect(
+          child: SizedBox(
+            width: width,
+            height: painter.height,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final phase = _controller.value;
+                final progress = phase <= _pauseFraction
+                    ? 0.0
+                    : (phase - _pauseFraction) / (1 - _pauseFraction);
+                return Transform.translate(
+                  offset: Offset(-travel * progress, 0),
+                  child: OverflowBox(
+                    alignment: Alignment.centerLeft,
+                    minWidth: 0,
+                    maxWidth: double.infinity,
+                    child: SizedBox(
+                      width: painter.width * 2 + _gap,
+                      height: painter.height,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _textRun(painter.width, painter.height),
+                          const SizedBox(width: _gap),
+                          ExcludeSemantics(
+                            child: _textRun(painter.width, painter.height),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _textRun(double width, double height) => SizedBox(
+    width: width,
+    height: height,
+    child: Text(
+      widget.title,
+      textAlign: TextAlign.start,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.clip,
+      style: widget.style,
+    ),
+  );
+}
+
 class _ArtistLink extends StatelessWidget {
   const _ArtistLink({required this.song});
 
@@ -468,6 +649,7 @@ class _ArtistLink extends StatelessWidget {
       onTap: () => _open(context),
       child: Text(
         song.artist,
+        textAlign: TextAlign.start,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: AppleText.title3(context).copyWith(

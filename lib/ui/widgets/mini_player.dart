@@ -21,7 +21,7 @@ class MiniPlayer extends StatelessWidget {
         final song = player.current;
         if (song == null) return SizedBox(height: bottomInset);
 
-        final surface = AppleColors.elevatedOf(context);
+        final dark = context.isDark;
         final progress = player.progress;
 
         return Padding(
@@ -35,12 +35,20 @@ class MiniPlayer extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(13),
               child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                filter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
                 child: Container(
                   decoration: BoxDecoration(
-                    // Nearly opaque so the title and artist stay crisp over
-                    // whatever artwork scrolls behind the floating bar.
-                    color: surface.withValues(alpha: 0.94),
+                    color:
+                        (dark
+                                ? const Color(0xFF202024)
+                                : const Color(0xFFFAFAFC))
+                            .withValues(alpha: 0.64),
+                    border: Border.all(
+                      color: AppleColors.labelOf(
+                        context,
+                      ).withValues(alpha: dark ? 0.14 : 0.18),
+                    ),
+                    borderRadius: BorderRadius.circular(13),
                     boxShadow: [
                       BoxShadow(
                         color: const Color(0xFF000000).withValues(alpha: 0.16),
