@@ -19,6 +19,7 @@ import '../widgets/download_button.dart';
 import '../widgets/station_cover.dart';
 import '../widgets/track_row.dart';
 import '../widgets/track_sort_sheet.dart';
+import '../widgets/wordmark.dart';
 import 'now_playing.dart';
 
 final _random = Random();
@@ -621,6 +622,34 @@ class _HeaderState extends State<_Header> {
 
   Brightness? _paletteBrightness;
 
+  /// "Playlist · 2 hr 14 min", skipping whatever is unknown.
+  ///
+  /// The subtitle already carries the source's own meta (artist, year) and the
+  /// list header below counts the rows, so this line only adds the kind and the
+  /// running time that make it obvious what the page holds before it plays.
+  static String _metaLine(Collection c) {
+    final parts = <String>[_kindName(c.kind)];
+    final total = c.totalDuration;
+    if (total != null) parts.add(_durationLabel(total));
+    return parts.join(' · ');
+  }
+
+  static String _kindName(CollectionKind kind) => switch (kind) {
+    CollectionKind.album => 'Album',
+    CollectionKind.playlist => 'Playlist',
+    CollectionKind.chart => 'Chart',
+    CollectionKind.station => 'Station',
+    CollectionKind.video => 'Video',
+  };
+
+  static String _durationLabel(Duration total) {
+    final hours = total.inHours;
+    final minutes = total.inMinutes.remainder(60);
+    if (hours > 0) return '$hours hr $minutes min';
+    if (minutes > 0) return '$minutes min';
+    return '${total.inSeconds}s';
+  }
+
   Future<void> _extract() async {
     if (widget.collection.imageUrl.isEmpty) return;
     final brightness = context.brightness;
@@ -639,6 +668,8 @@ class _HeaderState extends State<_Header> {
     final c = widget.collection;
     final tint = widget.accent ?? _extracted;
     final isDark = context.isDark;
+    final meta = _metaLine(c);
+    final kindLabel = _kindName(c.kind);
 
     return Stack(
       clipBehavior: Clip.hardEdge,
@@ -723,6 +754,28 @@ class _HeaderState extends State<_Header> {
                   ),
                 ),
               ],
+              if (meta.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  meta,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppleText.caption(
+                    context,
+                  ).copyWith(color: AppleColors.secondaryLabelOf(context)),
+                ),
+              ],
+              if (c.about.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  c.about,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppleText.footnote(
+                    context,
+                  ).copyWith(color: AppleColors.secondaryLabelOf(context)),
+                ),
+              ],
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -738,6 +791,22 @@ class _HeaderState extends State<_Header> {
                     icon: CupertinoIcons.add,
                     label: 'Add to Library',
                     onTap: widget.onAdd,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              // Says where this page comes from, the way a store listing does.
+              Row(
+                children: [
+                  const Wordmark(height: 12),
+                  const SizedBox(width: 6),
+                  Text(
+                    kindLabel,
+                    style: AppleText.caption2(context).copyWith(
+                      letterSpacing: 0.6,
+                      fontWeight: FontWeight.w600,
+                      color: AppleColors.tertiaryLabelOf(context),
+                    ),
                   ),
                 ],
               ),

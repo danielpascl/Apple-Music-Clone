@@ -49,8 +49,8 @@ class _NewScreenState extends State<NewScreen> {
   }
 
   void _play(Collection collection) {
-    context.read<PlayerController>().playCollection(collection);
-    openNowPlaying(context);
+    // Preview first: the page names every song, then plays from there.
+    openCollection(context, collection);
   }
 
   void _playSong(Song song, List<Song> queue) {

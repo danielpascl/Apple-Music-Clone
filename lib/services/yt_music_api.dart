@@ -1358,6 +1358,8 @@ class YtMusicApi {
       kind: CollectionKind.album,
       songs: songs,
       songCount: songs.length,
+      year: _year(header.meta.split(' · ')),
+      about: _cleanBio(header.description),
     );
   }
 
@@ -1383,6 +1385,7 @@ class YtMusicApi {
       kind: CollectionKind.playlist,
       songs: songs,
       songCount: songs.length,
+      about: _cleanBio(header.description),
     );
   }
 

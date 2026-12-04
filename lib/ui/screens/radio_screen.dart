@@ -3,12 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../models/collection.dart';
 import '../../services/yt_music_api.dart';
-import '../../services/player_controller.dart';
 import '../apple_theme.dart';
 import '../nav.dart';
 import '../widgets/shelves.dart';
 import '../widgets/station_cover.dart';
-import 'now_playing.dart';
 
 /// Stations are generated on the fly: a station's title doubles as the seed
 /// query, and playback resolves through the same search path as any other
@@ -59,7 +57,10 @@ class _RadioScreenState extends State<RadioScreen> {
   }
 
   void _play(Collection station) {
-    context.read<PlayerController>().playCollection(
+    // The station page resolves the radio, so the songs are visible before
+    // playback starts.
+    openCollection(
+      context,
       Collection(
         id: station.id,
         title: station.title,
@@ -69,7 +70,6 @@ class _RadioScreenState extends State<RadioScreen> {
         query: station.stationQuery,
       ),
     );
-    openNowPlaying(context);
   }
 
   @override

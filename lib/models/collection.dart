@@ -13,6 +13,7 @@ class Collection {
     this.songs = const [],
     this.year = '',
     this.query = '',
+    this.about = '',
   });
 
   final String id;
@@ -27,10 +28,22 @@ class Collection {
   /// Seed used to build a station. Falls back to [title] when empty.
   final String query;
 
+  /// Short blurb shown on the preview page, when the source publishes one.
+  final String about;
+
   bool get isAlbum => kind == CollectionKind.album;
 
   /// Seed query used to build a station on the fly.
   String get stationQuery => query.isNotEmpty ? query : title;
+
+  /// Total running time of [songs], or null when no row carries a duration.
+  Duration? get totalDuration {
+    var seconds = 0;
+    for (final song in songs) {
+      if (song.duration.inSeconds > 0) seconds += song.duration.inSeconds;
+    }
+    return seconds > 0 ? Duration(seconds: seconds) : null;
+  }
 
   Collection withSongs(List<Song> value) => Collection(
     id: id,
@@ -42,6 +55,7 @@ class Collection {
     songs: value,
     year: year,
     query: query,
+    about: about,
   );
 
   /// Copies the collection with a new id/title/artwork, used when a stored
@@ -62,6 +76,7 @@ class Collection {
     songs: songs ?? this.songs,
     year: year,
     query: query,
+    about: about,
   );
 
   Map<String, dynamic> toJson() => {
@@ -74,6 +89,7 @@ class Collection {
     'songs': songs.map((s) => s.toJson()).toList(),
     'year': year,
     'query': query,
+    'about': about,
   };
 
   static Collection fromJson(Map<String, dynamic> json) {
@@ -96,6 +112,7 @@ class Collection {
           const [],
       year: json['year'] as String? ?? '',
       query: json['query'] as String? ?? '',
+      about: json['about'] as String? ?? '',
     );
   }
 

@@ -136,9 +136,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     openNowPlaying(context);
   }
 
-  void _playCollection(Collection collection) {
-    context.read<PlayerController>().playCollection(collection);
-    openNowPlaying(context);
+  void _openCollection(Collection collection) {
+    // A card opens the preview page first, so the next screen says which songs
+    // are inside instead of starting audio on an unknown album.
+    openCollection(context, collection);
   }
 
   @override
@@ -210,7 +211,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 return _HomeBody(
                   feed: feed,
                   onPlaySong: _playSong,
-                  onPlayCollection: _playCollection,
+                  onOpenCollection: _openCollection,
                 );
               },
             ),
@@ -228,12 +229,12 @@ class _HomeBody extends StatelessWidget {
   const _HomeBody({
     required this.feed,
     required this.onPlaySong,
-    required this.onPlayCollection,
+    required this.onOpenCollection,
   });
 
   final HomeFeed feed;
   final void Function(Song, List<Song>) onPlaySong;
-  final void Function(Collection) onPlayCollection;
+  final void Function(Collection) onOpenCollection;
 
   @override
   Widget build(BuildContext context) {
@@ -258,7 +259,7 @@ class _HomeBody extends StatelessWidget {
               itemBuilder: (context, i) => FeatureCard(
                 collection: highlights[i],
                 width: 240,
-                onTap: () => onPlayCollection(highlights[i]),
+                onTap: () => onOpenCollection(highlights[i]),
               ),
             ),
           ),
@@ -266,23 +267,23 @@ class _HomeBody extends StatelessWidget {
           CollectionShelf(
             title: 'From Your Library',
             items: saved,
-            onTap: onPlayCollection,
+            onTap: onOpenCollection,
           ),
         if (feed.forYou.isNotEmpty)
           CollectionShelf(
             title: 'For You',
             items: feed.forYou,
-            onTap: onPlayCollection,
+            onTap: onOpenCollection,
           ),
         CollectionShelf(
           title: 'Top Charts',
           items: feed.charts,
-          onTap: onPlayCollection,
+          onTap: onOpenCollection,
         ),
         CollectionShelf(
           title: 'Made For You',
           items: feed.playlists,
-          onTap: onPlayCollection,
+          onTap: onOpenCollection,
         ),
         if (feed.trending.isNotEmpty) ...[
           const ShelfHeader(title: 'Trending Now'),
@@ -302,7 +303,7 @@ class _HomeBody extends StatelessWidget {
           CollectionShelf(
             title: 'Stations',
             items: feed.stations,
-            onTap: onPlayCollection,
+            onTap: onOpenCollection,
           ),
         const SizedBox(height: 12),
       ],

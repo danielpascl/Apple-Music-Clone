@@ -4,6 +4,7 @@ import 'package:aria/services/library_store.dart';
 import 'package:aria/services/player_controller.dart';
 import 'package:aria/services/yt_music_api.dart';
 import 'package:aria/ui/screens/collection_screen.dart';
+import 'package:aria/ui/widgets/wordmark.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -49,6 +50,19 @@ Collection _album({String id = 'user:mix', List<Song> songs = _songs}) =>
       songs: songs,
       songCount: songs.length,
     );
+
+/// A page that came from the catalogue rather than the library, so it carries
+/// the extra description and the source attribution.
+Collection _remotePlaylist() => Collection(
+  id: 'VLPLpreview',
+  title: 'Late Night Drive',
+  subtitle: 'Aria',
+  imageUrl: '',
+  kind: CollectionKind.playlist,
+  songs: _songs,
+  songCount: 2,
+  about: 'Slow synths for the empty motorway home.',
+);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -218,5 +232,31 @@ void main() {
     // No "Custom" pill: the saved order is not something the user owns.
     expect(find.text('Custom'), findsNothing);
     expect(find.text('Title'), findsOneWidget);
+  });
+
+  testWidgets('the header previews what is inside before it plays', (
+    tester,
+  ) async {
+    await harness(tester, _remotePlaylist());
+
+    expect(find.text('Late Night Drive'), findsWidgets);
+    // Kind and running time, so the size of the list is known up front.
+    expect(find.text('Playlist · 6 min'), findsOneWidget);
+    expect(find.text('Playlist'), findsOneWidget);
+    expect(
+      find.text('Slow synths for the empty motorway home.'),
+      findsOneWidget,
+    );
+    // Aria signs the page it serves.
+    expect(find.byType(Wordmark), findsOneWidget);
+  });
+
+  testWidgets('a page without a description still names its kind', (
+    tester,
+  ) async {
+    await harness(tester, _album());
+
+    expect(find.text('Album · 6 min'), findsOneWidget);
+    expect(find.byType(Wordmark), findsOneWidget);
   });
 }
