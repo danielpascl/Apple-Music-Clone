@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import '../models/collection.dart';
 import '../models/song.dart';
 import 'playback_clock.dart';
+import 'playback_memory.dart';
 import 'yt_audio_source.dart';
 import 'yt_music_api.dart';
 
@@ -116,6 +117,11 @@ class PlayerController extends ChangeNotifier {
   /// Reports a failed load to this callback. Used to mark a rejected Android
   /// audio effect as unavailable.
   final void Function(Object error)? onLoadError;
+
+  /// Called when the current track changes, so the caller can remember the
+  /// session for the next launch. Position updates never fire it.
+  void Function()? onTrackChanged;
+  String? _announcedSongId;
 
   /// Bounds a platform load that neither completes nor errors. Some devices
   /// leave the player at 0:00 forever when an audio effect fails during
@@ -312,6 +318,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _notifyThrottled({bool immediate = false}) {
+    _announceTrack();
     if (immediate) {
       _tickThrottle?.cancel();
       _tickThrottle = null;
@@ -320,6 +327,17 @@ class PlayerController extends ChangeNotifier {
     }
     if (_tickThrottle?.isActive ?? false) return;
     _tickThrottle = Timer(const Duration(milliseconds: 240), notifyListeners);
+  }
+
+  /// Reports a track change to [onTrackChanged] once per song.
+  ///
+  /// Notifications fire on every tick, so the id is compared first: a seek or a
+  /// volume change must not rewrite the saved session.
+  void _announceTrack() {
+    final id = current?.id;
+    if (id == _announcedSongId) return;
+    _announcedSongId = id;
+    if (id != null) onTrackChanged?.call();
   }
 
   void _handleCompletion() {
@@ -772,6 +790,63 @@ class PlayerController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Session snapshot
+  // ---------------------------------------------------------------------------
+
+  /// The queue, position and modes of the current session, or null when
+  /// nothing has been played yet.
+  PlaybackState? snapshot() {
+    final song = current;
+    if (song == null) return null;
+    return PlaybackState(
+      queue: List<Song>.from(_queue),
+      order: List<Song>.from(_order),
+      index: _index,
+      position: _player.position,
+      shuffle: _shuffle,
+      repeat: _repeat.name,
+      label: _sourceLabel,
+    );
+  }
+
+  /// Puts a saved session back into the player without starting playback.
+  ///
+  /// The bar reappears paused at the last track, which is what makes the app
+  /// feel like it never stopped. Only the queue, modes and the stream of the
+  /// current track are rebuilt; playing is left to the listener.
+  Future<void> restore(PlaybackState state) async {
+    final song = state.current;
+    if (song == null) return;
+
+    _mixToken++;
+    _shuffle = state.shuffle;
+    _repeat = RepeatMode.values.firstWhere(
+      (mode) => mode.name == state.repeat,
+      orElse: () => RepeatMode.off,
+    );
+    _queue
+      ..clear()
+      ..addAll(state.queue);
+    _order = List<Song>.from(state.order);
+    if (_order.isEmpty) _order = List<Song>.from(state.queue);
+    final at = _order.indexWhere((s) => s.id == song.id);
+    _index = at >= 0 ? at : 0;
+    _sourceLabel = state.label;
+    // Marked as already announced so replaying the snapshot does not
+    // immediately write it back.
+    _announcedSongId = song.id;
+
+    await _player.setLoopMode(switch (_repeat) {
+      RepeatMode.off => LoopMode.off,
+      RepeatMode.all => LoopMode.all,
+      RepeatMode.one => LoopMode.one,
+    });
+    await _player.setShuffleModeEnabled(_shuffle);
+
+    await _load(song, position: state.position, autoPlay: false);
+  }
+
+  // ---------------------------------------------------------------------------
   // Transport
   // ---------------------------------------------------------------------------
 
@@ -828,6 +903,7 @@ class PlayerController extends ChangeNotifier {
       _appliedVolume = -1;
       await _player.setSpeed(_speed);
       _applyGain();
+      _announceTrack();
       notifyListeners();
 
       _lastAutoPlay = autoPlay;

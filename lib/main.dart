@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/cupertino.dart';
@@ -18,6 +20,7 @@ import 'services/regions.dart';
 import 'services/yt_music_api.dart';
 import 'services/library_store.dart';
 import 'services/player_controller.dart';
+import 'services/playback_memory.dart';
 import 'services/scrobble_service.dart';
 import 'services/search_history.dart';
 import 'services/search_router.dart';
@@ -180,6 +183,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final SearchHistory _searchHistory;
   late final EqualizerService _equalizer;
   late final AriaWidgetBridge _widget;
+  late final PlaybackMemory _playback;
   late Brightness _platformBrightness;
 
   AudioPlayer _makeAudioPlayer() => AudioPlayer();
@@ -201,6 +205,7 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _api = YtMusicApi(country: _settings.region, language: _settings.language);
     _downloads = DownloadStore();
     _local = LocalLibrary();
+    _playback = PlaybackMemory();
     _downloadManager = DownloadManager(
       store: _downloads,
       resolveUrl: (song, {force = false}) => _api.streamUrl(song, force: force),
@@ -220,6 +225,9 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
           _downloadManager.readyPath(song) ?? _local.pathOf(song),
       onLoadError: (error) => _onLoadError(error),
     )..bind();
+    // The session is remembered on every track change, so the mini player can
+    // reappear with the last queue after the app was closed.
+    _player.onTrackChanged = _savePlayback;
     // The media session mirrors the player; it is attached only once the
     // player exists, and the stores it browses are already constructed.
     ariaHandler?.attach(
@@ -232,6 +240,9 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     // The bands only exist once the audio platform is up, which happens on the
     // first load, so this resolves later than initState returns.
     _equalizer.start();
+    // The last session comes back paused, so the mini player is there without
+    // starting audio the moment the app opens.
+    unawaited(_restorePlayback());
     // A file picked in an earlier run can be moved or deleted before the next
     // one, so the saved rows are pruned against the disk once they are decoded.
     _local.load().then((_) {
@@ -263,6 +274,34 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _platformBrightness =
         WidgetsBinding.instance.platformDispatcher.platformBrightness;
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Writes the current session so the next launch can put it back.
+  void _savePlayback() {
+    unawaited(_playback.save(_player.snapshot()));
+  }
+
+  Future<void> _restorePlayback() async {
+    final saved = await _playback.load();
+    if (!mounted || saved == null) return;
+    // A track picked while the row was still being read wins.
+    if (_player.hasQueue) return;
+    try {
+      await _player.restore(saved);
+    } catch (error) {
+      // A stream that has since expired must not block the launch.
+      debugPrint('Aria: could not restore the last session: $error');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Written on the way out, because the position at close time is what the
+    // resume is expected to use.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _savePlayback();
+    }
   }
 
   /// Playback preferences are owned by [AppSettings] but consumed by the
@@ -301,6 +340,8 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     // Detached before the player goes away so neither keeps a dead listener.
     _widget.detach();
     ariaHandler?.detach();
+    // Final position, in case the lifecycle callback never ran.
+    _savePlayback();
     // The controller is provided by value, so its lifetime is this state's.
     _player.dispose();
     _equalizer.dispose();
