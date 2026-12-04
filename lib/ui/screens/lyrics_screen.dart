@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
@@ -24,10 +23,10 @@ import '../widgets/share_lyrics_sheet.dart';
 /// offset exact instead of an estimate that drifts further out of step the
 /// longer the song runs. Rows that carry a romanisation or a translation add a
 /// fixed band below this one, which keeps the maths whole-numbered.
-const _rowHeight = 68.0;
+const _rowHeight = 86.0;
 
 /// Band height for one sub-line, and the gap above it.
-const _subHeight = 24.0;
+const _subHeight = 28.0;
 const _subGap = 2.0;
 
 /// Reads the player if one is in scope.
@@ -53,7 +52,7 @@ PlayerController? playerOrNull(BuildContext context, {bool listen = true}) {
 /// worse than an empty one.
 ///
 /// When the sheet has timing data it becomes a karaoke view: the line being
-/// sung is highlighted and fills as it goes, the list follows the audio, and
+/// sung is highlighted in the brand colour, the list follows the audio, and
 /// tapping a line seeks there. Without timing it degrades to the plain scrolled
 /// sheet it always was.
 class LyricsScreen extends StatefulWidget {
@@ -365,6 +364,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
                                 child: Text(
                                   lines[index],
                                   style: AppleText.title3(context).copyWith(
+                                    fontSize: 24,
                                     height: 1.35,
                                     fontWeight: FontWeight.w600,
                                     color: AppleColors.labelOf(context),
@@ -414,8 +414,8 @@ class _KaraokePaneState extends State<_KaraokePane> {
 
   /// Distance from the top of the viewport at which the sung line is kept, so
   /// the line just finished stays visible above it. Apple Music anchors rather
-  /// than centres: centring hides the line the listener just sang, and the
-  /// blur behind it is exactly what makes the current line legible.
+  /// than centres: centring hides the line the listener just sang, which is the
+  /// context they need to place the current one.
   static const _exposed = _rowHeight + 8;
 
   @override
@@ -470,7 +470,6 @@ class _KaraokePaneState extends State<_KaraokePane> {
     // read that much further back.
     final at = position - settings.lyricsOffset;
     final active = Lrc.activeIndex(widget.lines, at);
-    final fill = active < 0 ? 0.0 : Lrc.fillOf(widget.lines[active], at);
 
     if (active != _active) {
       _active = active;
@@ -508,7 +507,6 @@ class _KaraokePaneState extends State<_KaraokePane> {
                       romanized: romanized,
                       translated: translated,
                       active: index == active,
-                      fill: index == active ? fill : (index < active ? 1 : 0),
                       // Signed: negative lines have been sung, positive ones
                       // are still ahead. The focus maths needs the direction.
                       distance: active < 0 ? null : index - active,
@@ -571,16 +569,15 @@ class _KaraokePaneState extends State<_KaraokePane> {
 
 /// One line of the karaoke list, with any sub-lines under it.
 ///
-/// The sweep is painted by masking a copy of the same text with a two-stop
-/// gradient, which fills the words left to right without a shader or a
-/// per-character layout.
+/// The line being sung is simply painted in the brand colour. An earlier
+/// version swept a gradient across it word by word, which read as karaoke
+/// playback rather than as a marker of where the listener is.
 class _LyricRow extends StatelessWidget {
   const _LyricRow({
     required this.text,
     required this.romanized,
     required this.translated,
     required this.active,
-    required this.fill,
     required this.distance,
     this.onTap,
   });
@@ -589,7 +586,6 @@ class _LyricRow extends StatelessWidget {
   final String? romanized;
   final String? translated;
   final bool active;
-  final double fill;
 
   /// Lines away from the one being sung; negative for already-sung lines and
   /// null before the first line starts.
@@ -603,37 +599,21 @@ class _LyricRow extends StatelessWidget {
     final dim = AppleColors.tertiaryLabelOf(context);
     final brand = AppleColors.brandOf(context);
     // Long lines are set a touch smaller so two of them still fit the row.
-    final size = text.length > 34 ? 19.0 : 21.0;
+    final size = text.length > 34 ? 24.0 : 27.0;
     final sung = (distance ?? 0) < 0;
 
-    Widget body = Text(
+    final body = Text(
       text,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: size,
-        height: 1.25,
-        fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-        letterSpacing: 0.2,
-        color: sung ? dim : label,
+        height: 1.22,
+        fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+        letterSpacing: 0.1,
+        color: active ? brand : (sung ? dim : label),
       ),
     );
-
-    if (active && fill > 0 && fill < 1) {
-      body = ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (bounds) => LinearGradient(
-          colors: [brand, brand, label, label],
-          stops: [0, fill, fill, 1],
-        ).createShader(bounds),
-        child: body,
-      );
-    } else if (active && fill < 1) {
-      body = DefaultTextStyle.merge(
-        style: TextStyle(color: brand),
-        child: body,
-      );
-    }
 
     final subs = <Widget>[
       if (romanized != null) _SubLine(text: romanized!, tone: _Tone.romanized),
@@ -699,7 +679,7 @@ class _SubLine extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 14,
+          fontSize: 16,
           height: 1.4,
           fontWeight: FontWeight.w500,
           color: ink,
@@ -709,30 +689,17 @@ class _SubLine extends StatelessWidget {
   }
 }
 
-/// Dims and blurs a line by its distance from the one being sung.
+/// Dims a line by its distance from the one being sung.
 ///
-/// Blur is what separates the current line from the rest: a plain grey line
-/// still reads as text and competes with the words being sung, while a blurred
-/// one turns into a soft band of colour. Both blur and alpha animate, so a line
-/// sharpens into focus as it approaches.
-///
-/// Alpha is applied outside the blur. Fading a blurred layer smears its edges
-/// into the neighbouring rows; blurring an already-faded layer keeps the falloff
-/// inside the row.
+/// Only opacity is animated: the surrounding lines used to be blurred as well,
+/// which made the sheet hard to read while the listener looked for the next
+/// line. Dimming keeps the page legible and still puts the sung line forward,
+/// especially now that it carries the brand colour.
 class _LyricFocus extends StatelessWidget {
   const _LyricFocus({required this.distance, required this.child});
 
   final int? distance;
   final Widget child;
-
-  /// Fraction of an em of blur added per line of distance.
-  static const _perLineEm = 0.095;
-
-  /// Ceiling on the blur so a far-away line does not dissolve completely.
-  static const _maxEm = 0.45;
-
-  /// Size the maths is expressed against, matching the row's body text.
-  static const _em = 21.0;
 
   @override
   Widget build(BuildContext context) {
@@ -751,22 +718,8 @@ class _LyricFocus extends StatelessWidget {
       curve: Curves.easeOut,
       child: child,
       builder: (context, value, child) {
-        final blur = (_em * value * _perLineEm).clamp(0.0, _em * _maxEm);
-        final alpha = (1.0 - value * 0.25).clamp(0.25, 1.0);
-        if (blur < 0.05) return Opacity(opacity: alpha, child: child);
-        return Opacity(
-          opacity: alpha,
-          child: ImageFiltered(
-            // Unbounded on purpose: a bounded blur clips each glyph to its own
-            // square, which shows as sliced edges on thick strokes.
-            imageFilter: ui.ImageFilter.blur(
-              sigmaX: blur,
-              sigmaY: blur,
-              tileMode: TileMode.decal,
-            ),
-            child: child,
-          ),
-        );
+        final alpha = (1.0 - value * 0.2).clamp(0.3, 1.0);
+        return Opacity(opacity: alpha, child: child);
       },
     );
   }
