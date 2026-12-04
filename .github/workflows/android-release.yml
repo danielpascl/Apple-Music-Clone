@@ -1,0 +1,83 @@
+name: Android Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish, e.g. v1.1.0'
+        required: true
+        default: 'v1.1.0'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and publish APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          channel: stable
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze lib test
+
+      - name: Test
+        run: flutter test --reporter expanded
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Name the artifact after the version
+        id: version
+        run: |
+          VERSION=$(grep -m1 '^version:' pubspec.yaml | cut -d' ' -f2 | cut -d'+' -f1)
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/aria-$VERSION.apk"
+
+      - name: Attach APK to the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: aria-apk-${{ steps.version.outputs.value }}
+          path: build/aria-${{ steps.version.outputs.value }}.apk
+          retention-days: 90
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: ARIA ${{ steps.version.outputs.value }}
+          body: |
+            Aria ${{ steps.version.outputs.value }}
+
+            **What is new**
+            - Collections open a preview page with kind, duration and description before playback starts.
+            - The mini player keeps the last track and position after the app is closed, and resumes on tap.
+            - The lyrics screen paints the current line in a solid colour instead of a karaoke sweep, with a larger font.
+
+            **Install**
+            Download `aria-${{ steps.version.outputs.value }}.apk` below and open it on the device. Android asks you to allow installs from this source the first time.
+          files: build/aria-${{ steps.version.outputs.value }}.apk
+          draft: false
+          prerelease: false
