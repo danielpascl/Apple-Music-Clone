@@ -259,4 +259,51 @@ void main() {
     expect(find.text('Album · 6 min'), findsOneWidget);
     expect(find.byType(Wordmark), findsOneWidget);
   });
+
+  testWidgets('only a playlist offers Add Songs', (tester) async {
+    await harness(tester, _remotePlaylist());
+    expect(find.text('Add Songs'), findsOneWidget);
+
+    await harness(tester, _album());
+    expect(find.text('Add Songs'), findsNothing);
+  });
+
+  testWidgets('songs added to a playlist show up in its list', (tester) async {
+    final store = await harness(tester, _remotePlaylist());
+    await store.addToPlaylist('VLPLpreview', _song('c', title: 'Kiwi'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kiwi'), findsOneWidget);
+    expect(find.text('3 songs'), findsOneWidget);
+  });
+
+  testWidgets('an added song can be removed again from its row menu', (
+    tester,
+  ) async {
+    final store = await harness(tester, _remotePlaylist());
+    await store.addToPlaylist('VLPLpreview', _song('c', title: 'Kiwi'));
+    await tester.pumpAndSettle();
+
+    // The source's own songs are not removable; only the added one is.
+    await tester.tap(find.byIcon(CupertinoIcons.ellipsis).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove from Playlist'), findsOneWidget);
+    await tester.tap(find.text('Remove from Playlist'));
+    await tester.pumpAndSettle();
+
+    expect(store.extraSongsFor('VLPLpreview'), isEmpty);
+    expect(find.text('Kiwi'), findsNothing);
+  });
+
+  testWidgets('tapping Add Songs opens the picker', (tester) async {
+    await harness(tester, _remotePlaylist());
+
+    await tester.tap(find.text('Add Songs'));
+    // The sheet spins while it looks up suggestions, so settle by hand.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(CupertinoSearchTextField), findsWidgets);
+    expect(find.text('Done'), findsOneWidget);
+  });
 }

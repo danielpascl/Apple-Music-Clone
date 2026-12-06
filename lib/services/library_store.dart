@@ -14,6 +14,7 @@ class LibraryStore extends ChangeNotifier {
   static const _recentKey = 'aria.recents';
   static const _albumKey = 'aria.albums';
   static const _importKey = 'aria.imports';
+  static const _extrasKey = 'aria.playlistExtras';
   static const _maxRecents = 40;
 
   SharedPreferences? _prefs;
@@ -21,6 +22,7 @@ class LibraryStore extends ChangeNotifier {
   final _recents = <Song>[];
   final _albums = <Collection>[];
   final _imports = <Collection>[];
+  final _extras = <String, List<Song>>{};
   bool _ready = false;
 
   bool get isReady => _ready;
@@ -58,6 +60,9 @@ class LibraryStore extends ChangeNotifier {
     _imports
       ..clear()
       ..addAll(_readCollections(_importKey));
+    _extras
+      ..clear()
+      ..addAll(_readEdits());
     _ready = true;
     notifyListeners();
   }
@@ -248,6 +253,71 @@ class LibraryStore extends ChangeNotifier {
     _albums.removeWhere((a) => a.id == albumId);
     notifyListeners();
     await _writeAlbums();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Songs added to someone else's playlist
+  // ---------------------------------------------------------------------------
+
+  /// Catalogue playlists and charts are read-only at the source, so a song the
+  /// user adds is kept here, keyed by the playlist id, and merged back in when
+  /// the playlist is opened.
+  List<Song> extraSongsFor(String collectionId) =>
+      List.unmodifiable(_extras[collectionId] ?? const <Song>[]);
+
+  bool hasExtraSong(String collectionId, Song song) =>
+      (_extras[collectionId] ?? const <Song>[]).any((s) => s.id == song.id);
+
+  /// Adds [song] to the local overlay of [collectionId]. Returns false when it
+  /// is already there.
+  Future<bool> addToPlaylist(String collectionId, Song song) async {
+    final songs = _extras.putIfAbsent(collectionId, () => <Song>[]);
+    if (songs.any((s) => s.id == song.id)) return false;
+    songs.insert(0, song);
+    notifyListeners();
+    await _writeEdits();
+    return true;
+  }
+
+  Future<void> removeFromPlaylist(String collectionId, Song song) async {
+    final songs = _extras[collectionId];
+    if (songs == null) return;
+    songs.removeWhere((s) => s.id == song.id);
+    if (songs.isEmpty) _extras.remove(collectionId);
+    notifyListeners();
+    await _writeEdits();
+  }
+
+  Map<String, List<Song>> _readEdits() {
+    final raw = _prefs?.getString(_extrasKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, List<Song>>{};
+      decoded.forEach((key, value) {
+        if (key is! String || value is! List) return;
+        final songs = value
+            .whereType<Map>()
+            .map((e) => Song.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+        if (songs.isNotEmpty) out[key] = songs;
+      });
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _writeEdits() async {
+    await _prefs?.setString(
+      _extrasKey,
+      jsonEncode(
+        _extras.map(
+          (key, songs) => MapEntry(key, songs.map((s) => s.toJson()).toList()),
+        ),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------

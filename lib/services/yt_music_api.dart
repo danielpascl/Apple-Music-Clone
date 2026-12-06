@@ -728,6 +728,12 @@ class YtMusicApi {
       if (songs.isNotEmpty) return songs;
     }
 
+    // The global chart is Billboard-only. YouTube's own global playlist is
+    // served relative to the caller's IP, so it came back as whichever region
+    // the request egressed from — a "Top Songs Global" full of local artists.
+    // An empty result is honest; a wrong-country roster is not.
+    if (target == 'GLOBAL') return const [];
+
     final id = _chartPlaylists[target];
     if (id == null) return const [];
     try {
@@ -878,11 +884,19 @@ class YtMusicApi {
       for (var i = 0; i < found.length; i++) {
         final song = found[i];
         if (song == null || !seen.add(song.id)) continue;
-        // Billboard's artwork is the official release cover, which beats
-        // whatever thumbnail the matching video happened to use.
-        final art = batch[i].imageUrl;
+        final entry = batch[i];
+        // The chart is Billboard's, so its title and artist win: a matched
+        // video can be credited to a different uploader (a localised
+        // compilation, a featured-only listing), which is what made the
+        // global chart read as another country's roster. The artwork is also
+        // Billboard's — the official release cover beats a video thumbnail.
+        final art = entry.imageUrl;
         songs.add(
-          art == null ? song : song.copyWith(imageUrl: upgradeArt(art)),
+          song.copyWith(
+            title: entry.title,
+            artist: entry.artist,
+            imageUrl: art == null ? null : upgradeArt(art),
+          ),
         );
       }
     }

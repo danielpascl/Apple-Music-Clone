@@ -20,6 +20,7 @@ import '../widgets/station_cover.dart';
 import '../widgets/track_row.dart';
 import '../widgets/track_sort_sheet.dart';
 import '../widgets/wordmark.dart';
+import 'add_songs_screen.dart';
 import 'now_playing.dart';
 
 final _random = Random();
@@ -45,9 +46,29 @@ class _CollectionScreenState extends State<CollectionScreen> {
   /// True while the user is dragging songs into their own order.
   bool _editing = false;
 
+  /// The whole list: the source's songs with whatever the user added on top.
+  ///
+  /// A catalogue playlist is read-only at the source, so added songs live in
+  /// [LibraryStore] and are stitched on here, newest first.
+  List<Song> _allSongs() {
+    final detail = _detail;
+    if (detail == null) return const <Song>[];
+    if (widget.collection.kind != CollectionKind.playlist) return detail.songs;
+    final extras = context.read<LibraryStore>().extraSongsFor(
+      widget.collection.id,
+    );
+    if (extras.isEmpty) return detail.songs;
+    final own = {for (final song in detail.songs) song.id};
+    return [
+      for (final song in extras)
+        if (!own.contains(song.id)) song,
+      ...detail.songs,
+    ];
+  }
+
   /// The visible list, after filtering and sorting.
   List<Song> _visibleSongs() {
-    final songs = _detail?.songs ?? const <Song>[];
+    final songs = _allSongs();
     if (_editing) return songs;
     return viewOf(songs, sort: _view.sort, query: _view.query);
   }
@@ -130,7 +151,22 @@ class _CollectionScreenState extends State<CollectionScreen> {
           (widget.collection.id.startsWith('local:album:'))) &&
       (_detail?.songs.length ?? 0) > 1;
 
-  bool get _canSort => (_detail?.songs.length ?? 0) > 1;
+  bool get _canSort => _allSongs().length > 1;
+
+  /// Playlist membership is editable here because added songs are kept in the
+  /// library store, on top of the catalogue's own list.
+  bool get _canAddSongs =>
+      widget.collection.kind == CollectionKind.playlist && !_isOnDevice;
+
+  /// True when [song] is not part of the source's list and only lives in the
+  /// local overlay, which is what makes it removable.
+  bool _isExtra(Song song) {
+    if (!_canAddSongs) return false;
+    final owned = (_detail?.songs ?? const <Song>[]).any(
+      (s) => s.id == song.id,
+    );
+    return !owned;
+  }
 
   /// Genre tiles open a popularity chart, so the label reads as a song list
   /// rather than a "chart" the user never picked.
@@ -241,7 +277,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
   /// library, so the same tap makes a local album holding these songs.
   Future<void> _addToLibrary() async {
     final detail = _detail;
-    if (detail == null || detail.songs.isEmpty) return;
+    final songs = _allSongs();
+    if (detail == null || songs.isEmpty) return;
     final library = context.read<LibraryStore>();
     if (_isLocal) {
       _toast('Already in your library');
@@ -251,15 +288,22 @@ class _CollectionScreenState extends State<CollectionScreen> {
       _toast('Already in your library');
       return;
     }
-    final album = await library.createAlbum(
-      detail.title,
-      first: detail.songs.first,
-    );
-    for (final song in detail.songs.skip(1)) {
+    final album = await library.createAlbum(detail.title, first: songs.first);
+    for (final song in songs.skip(1)) {
       await library.addToAlbum(album.id, song);
     }
     if (!mounted) return;
     _toast('Added to your library');
+  }
+
+  /// Opens the picker for adding songs to a catalogue playlist.
+  Future<void> _addSongs() async {
+    final detail = _detail;
+    if (detail == null) return;
+    await showAddSongs(context, detail);
+    if (!mounted) return;
+    // The overlay is read while building, so a rebuild is all it takes.
+    setState(() {});
   }
 
   void _toast(String message) {
@@ -274,6 +318,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The playlist overlay lives in the library store, so the list has to
+    // rebuild when a song is added or removed from another route.
+    if (_canAddSongs) context.watch<LibraryStore>();
     final detail = _detail;
     final songs = _visibleSongs();
     final filtering = _view.query.trim().isNotEmpty && !_editing;
@@ -373,27 +420,59 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       ),
                     ],
                     const Spacer(),
+                    if (_canAddSongs && !_editing) ...[
+                      CupertinoButton(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 24),
+                        onPressed: _addSongs,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.add,
+                              size: 13,
+                              color: AppleColors.brandOf(context),
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              'Add Songs',
+                              style: AppleText.caption(context).copyWith(
+                                color: AppleColors.brandOf(context),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
                     if (detail.songs.isNotEmpty)
                       Text(
                         filtering
-                            ? '${songs.length} of ${detail.songs.length}'
-                            : '${detail.songs.length} songs',
+                            ? '${songs.length} of ${_allSongs().length}'
+                            : '${_allSongs().length} songs',
                         style: AppleText.caption2(context),
                       ),
                   ],
                 ),
               ),
             ),
-            if (detail.songs.isEmpty)
+            if (_allSongs().isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: StateMessage(
                   icon: CupertinoIcons.music_note_list,
-                  title: _isImport ? 'No songs matched' : 'This album is empty',
+                  title: _isImport
+                      ? 'No songs matched'
+                      : (_canAddSongs
+                            ? 'This playlist is empty'
+                            : 'This album is empty'),
                   message: _isImport
                       ? 'Nothing from this playlist could be found in the '
                             'catalogue. Try importing it again later.'
                       : 'Tap ⋯ on any song and choose Add to Album…',
+                  onRetry: _canAddSongs ? _addSongs : null,
+                  retryLabel: _canAddSongs ? 'Add Songs' : 'Try Again',
                 ),
               )
             else if (songs.isEmpty)
@@ -508,6 +587,16 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 _load();
               },
               child: const Text('Remove from Album'),
+            ),
+          if (_isExtra(song))
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () {
+                Navigator.of(sheetContext).pop();
+                library.removeFromPlaylist(widget.collection.id, song);
+                setState(() {});
+              },
+              child: const Text('Remove from Playlist'),
             ),
           if (_isOnDevice)
             CupertinoActionSheetAction(
@@ -798,7 +887,12 @@ class _HeaderState extends State<_Header> {
               // Says where this page comes from, the way a store listing does.
               Row(
                 children: [
-                  const Wordmark(height: 12),
+                  // The wordmark's ink sits high inside its box, so push it
+                  // back down onto the caption's optical centre.
+                  const Padding(
+                    padding: EdgeInsets.only(top: 0.5),
+                    child: Wordmark(height: 12),
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     kindLabel,
