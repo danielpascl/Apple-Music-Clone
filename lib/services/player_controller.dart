@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -83,6 +84,25 @@ abstract class PlaybackStarter {
   Future<void> play();
 }
 
+/// Asks the platform for the audio focus back after an interruption.
+///
+/// Completes true when the focus was granted. Android never reports the end of
+/// a permanent loss — a call, a video in another app — because `audio_session`
+/// abandons the focus request while the other app holds it, so the only way to
+/// learn that the interruption is over is to ask again.
+typedef AudioSessionActivator = Future<bool> Function();
+
+/// Re-requests the audio focus from the real platform.
+Future<bool> _requestAudioFocus() async {
+  try {
+    final session = await AudioSession.instance;
+    return await session.setActive(true);
+  } catch (error) {
+    debugPrint('Aria: could not reactivate the audio session: $error');
+    return false;
+  }
+}
+
 /// Owns the single [AudioPlayer] and every queue / transport operation.
 ///
 /// The queue is published to the player as one [ConcatenatingAudioSource] of
@@ -104,12 +124,14 @@ class PlayerController extends ChangeNotifier {
     Duration crossfade = Duration.zero,
     Duration loadTimeout = const Duration(seconds: 15),
     PlaybackStarter? playbackStarter,
+    AudioSessionActivator? activator,
     String? Function(Song song)? localPath,
     this.onLoadError,
   }) : _loadTimeout = loadTimeout,
        _api = api,
        _player = player ?? AudioPlayer(),
        _playbackStarter = playbackStarter,
+       _activateSession = activator ?? _requestAudioFocus,
        _localPath = localPath,
        _speed = speed.clamp(0.5, 2.0),
        _crossfade = crossfade < Duration.zero ? Duration.zero : crossfade;
@@ -131,6 +153,7 @@ class PlayerController extends ChangeNotifier {
   final YtMusicApi _api;
   AudioPlayer _player;
   final PlaybackStarter? _playbackStarter;
+  final AudioSessionActivator _activateSession;
   final String? Function(Song song)? _localPath;
   final _random = Random();
 
@@ -149,6 +172,22 @@ class PlayerController extends ChangeNotifier {
   String? _mixSeedId;
   bool _completed = false;
   bool _lastAutoPlay = true;
+
+  /// True when the app should keep playing once the interruption that paused it
+  /// is over. Cleared by any pause the user (or the app) asked for.
+  bool _resumeAfterInterruption = false;
+
+  /// Invalidates an in-flight [_resumeFromInterruption] when the intent goes
+  /// away while the focus request is still pending.
+  int _resumeEpoch = 0;
+
+  /// Guards against overlapping focus requests.
+  bool _resuming = false;
+
+  /// Ticks while a permanent focus loss is still in effect.
+  Timer? _resumeRetry;
+  int _resumeAttempts = 0;
+
   String? _error;
   bool _shuffle = false;
   RepeatMode _repeat = RepeatMode.off;
@@ -293,6 +332,116 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
+  /// Reacts to a platform audio interruption — a call, a video in another app.
+  ///
+  /// `just_audio`'s own handler is deliberately disabled for this player
+  /// (`handleInterruptions: false`): it throws the resume intent away the
+  /// moment anything pauses the player, and it never resumes after a permanent
+  /// loss — which is exactly the WhatsApp-call case. The intent lives in
+  /// [_resumeAfterInterruption], and only a pause someone asked for clears it.
+  void handleInterruption(AudioInterruptionEvent event) {
+    if (_disposed) return;
+    // A duck only lowers the volume, so there is nothing to undo later.
+    if (event.type == AudioInterruptionType.duck) return;
+
+    if (event.begin) {
+      _resumeAfterInterruption = _player.playing;
+      if (_player.playing) unawaited(_pauseForInterruption());
+      return;
+    }
+
+    // `unknown` covers both a permanent loss and the end of an iOS
+    // interruption without `shouldResume`, so both have to resume as well.
+    if (_resumeAfterInterruption) unawaited(_resumeFromInterruption());
+  }
+
+  /// Retries a resume that the platform never announced.
+  ///
+  /// A permanent focus loss — another app playing music, a video — is never
+  /// followed by an "interruption ended" callback: `audio_session` drops the
+  /// focus request while the other app holds it, so the only moment Aria can
+  /// learn that the interruption is over is when it comes back to the
+  /// foreground. Safe to call at any time; it does nothing without an intent.
+  void resumeAfterInterruption() {
+    if (_disposed || !_resumeAfterInterruption) return;
+    _resumeAttempts = 0;
+    unawaited(_resumeFromInterruption());
+  }
+
+  /// Pauses without discarding the resume intent recorded by [handleInterruption].
+  Future<void> _pauseForInterruption() async {
+    try {
+      await _player.pause();
+    } catch (error) {
+      debugPrint('Aria: could not pause for an interruption: $error');
+    }
+    _notifyThrottled(immediate: true);
+  }
+
+  /// Forgets a pending resume because someone asked for the pause.
+  ///
+  /// Every app-initiated pause goes through here: a user tapping pause while a
+  /// call is in progress must not have the track come back on its own.
+  void _cancelResume() {
+    if (!_resumeAfterInterruption) return;
+    _resumeAfterInterruption = false;
+    _resumeEpoch++;
+    _resumeRetry?.cancel();
+    _resumeRetry = null;
+    _resumeAttempts = 0;
+  }
+
+  /// Re-requests the audio focus, then continues where the interruption left off.
+  ///
+  /// On a permanent loss the focus request is refused for as long as the other
+  /// app keeps it — a call does not announce its end — so a refused request is
+  /// retried a few times before the intent is dropped.
+  Future<void> _resumeFromInterruption() async {
+    if (_resuming || _disposed) return;
+    _resuming = true;
+    final epoch = ++_resumeEpoch;
+    try {
+      final granted = await _activateSession();
+      if (_disposed || epoch != _resumeEpoch) return;
+      if (!granted) {
+        _scheduleResumeRetry();
+        return;
+      }
+      _resumeRetry?.cancel();
+      _resumeRetry = null;
+      _resumeAttempts = 0;
+      if (_player.playing || _completed || current == null) {
+        _resumeAfterInterruption = false;
+        return;
+      }
+      _resumeAfterInterruption = false;
+      _startPlayback();
+      _notifyThrottled(immediate: true);
+    } finally {
+      _resuming = false;
+    }
+  }
+
+  /// Keeps asking for the focus back while the interrupting app holds it.
+  ///
+  /// Deliberately short: the reliable signal that a permanent loss is over is
+  /// the app coming back to the foreground ([resumeAfterInterruption]), and a
+  /// long poll would keep stealing focus back from the app the listener is
+  /// actually using.
+  void _scheduleResumeRetry() {
+    if (_disposed || !_resumeAfterInterruption) return;
+    if (_resumeAttempts >= 3) {
+      _resumeAttempts = 0;
+      return;
+    }
+    _resumeRetry?.cancel();
+    _resumeAttempts++;
+    _resumeRetry = Timer(const Duration(seconds: 2), () {
+      if (_disposed || !_resumeAfterInterruption) return;
+      unawaited(_resumeFromInterruption());
+    });
+  }
+
   /// Pushes [effectiveVolume] to the platform, skipping redundant calls.
   ///
   /// Called on every position tick, so the guard against a no-op write matters:
@@ -347,6 +496,7 @@ class PlayerController extends ChangeNotifier {
     // repeat: the listener wants silence next, not another round.
     if (_sleepAtTrackEnd) {
       _sleepAtTrackEnd = false;
+      _cancelResume();
       _player.pause();
       _player.seek(
         Duration.zero,
@@ -386,6 +536,7 @@ class PlayerController extends ChangeNotifier {
       _startPlayback();
       return;
     }
+    _cancelResume();
     _player.pause();
     _player.seek(Duration.zero, index: 0);
     _notifyThrottled(immediate: true);
@@ -401,6 +552,7 @@ class PlayerController extends ChangeNotifier {
       _startPlayback();
       return;
     }
+    _cancelResume();
     _player.pause();
     _player.seek(Duration.zero, index: 0);
     _notifyThrottled(immediate: true);
@@ -746,6 +898,7 @@ class PlayerController extends ChangeNotifier {
     _queue.removeWhere((s) => s.id == song.id);
 
     if (_order.isEmpty) {
+      _cancelResume();
       await _player.stop();
       _concat = null;
       _index = -1;
@@ -937,6 +1090,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> toggle() async {
     if (current == null) return;
     if (_player.playing) {
+      _cancelResume();
       await _player.pause();
     } else {
       if (_player.processingState == ProcessingState.completed) {
@@ -949,7 +1103,10 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> next({bool auto = false}) async {
     if (_order.length < 2) {
-      if (auto) await _player.pause();
+      if (auto) {
+        _cancelResume();
+        await _player.pause();
+      }
       await _player.seek(Duration.zero);
       return;
     }
@@ -1101,6 +1258,7 @@ class PlayerController extends ChangeNotifier {
         _sleepFade = null;
         _sleepFiring = false;
         _sleepRemaining = null;
+        _cancelResume();
         _player.pause();
         _sleepFactor = 1;
         _appliedVolume = -1;
@@ -1206,6 +1364,7 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _resumeRetry?.cancel();
     _tickThrottle?.cancel();
     _sleepTick?.cancel();
     _sleepFade?.cancel();

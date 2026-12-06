@@ -70,9 +70,17 @@ Future<void> main() async {
   // Android audio attributes and the iOS session category are only guessed at
   // from `just_audio`'s lazy default, and an interruption (a video in another
   // app, a phone call) is not reported back reliably enough to resume.
+  //
+  // `androidWillPauseWhenDucked` turns a momentary duck into a plain pause, so
+  // a notification sound or a navigation prompt becomes a clean stop-and-go
+  // instead of a half-volume track that then has to be un-ducked.
   try {
     final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
+    await session.configure(
+      const AudioSessionConfiguration.music().copyWith(
+        androidWillPauseWhenDucked: true,
+      ),
+    );
   } catch (e) {
     debugPrint('Audio session unavailable: $e');
   }
@@ -186,7 +194,30 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
   late final PlaybackMemory _playback;
   late Brightness _platformBrightness;
 
-  AudioPlayer _makeAudioPlayer() => AudioPlayer();
+  AudioPlayer _makeAudioPlayer() => AudioPlayer(handleInterruptions: false);
+
+  /// Platform interruptions (a call, a video in another app) are handled by
+  /// [PlayerController] instead of `just_audio`, which forgets the resume
+  /// intent as soon as anything pauses the player and never resumes after a
+  /// permanent focus loss.
+  StreamSubscription<AudioInterruptionEvent>? _interruptions;
+  StreamSubscription<void>? _noisy;
+
+  Future<void> _listenToSession() async {
+    try {
+      final session = await AudioSession.instance;
+      _interruptions ??= session.interruptionEventStream.listen(
+        _player.handleInterruption,
+      );
+      // With `handleInterruptions: false` `just_audio` also stopped pausing on
+      // an unplugged headset, so Aria has to do it itself.
+      _noisy ??= session.becomingNoisyEventStream.listen((_) {
+        if (_player.isPlaying) unawaited(_player.toggle());
+      });
+    } catch (e) {
+      debugPrint('Audio interruption listener unavailable: $e');
+    }
+  }
 
   /// A failed load is surfaced by [PlayerController]; with no equalizer
   /// attached there is nothing to rebuild, so only the UI state changes.
@@ -225,6 +256,9 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
           _downloadManager.readyPath(song) ?? _local.pathOf(song),
       onLoadError: (error) => _onLoadError(error),
     )..bind();
+    // Interruptions arrive through the audio session, which only resolves
+    // asynchronously, so this cannot be a plain field initialiser.
+    unawaited(_listenToSession());
     // The session is remembered on every track change, so the mini player can
     // reappear with the last queue after the app was closed.
     _player.onTrackChanged = _savePlayback;
@@ -302,6 +336,12 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
         state == AppLifecycleState.inactive) {
       _savePlayback();
     }
+    // Coming back to the foreground is the only signal that a permanent focus
+    // loss is over: the other app never tells Android it is done, so a pending
+    // resume has to be retried here.
+    if (state == AppLifecycleState.resumed) {
+      _player.resumeAfterInterruption();
+    }
   }
 
   /// Playback preferences are owned by [AppSettings] but consumed by the
@@ -337,6 +377,8 @@ class _AriaAppState extends State<AriaApp> with WidgetsBindingObserver {
     _settings.removeListener(_syncPlayback);
     _library.removeListener(_syncTaste);
     WidgetsBinding.instance.removeObserver(this);
+    _interruptions?.cancel();
+    _noisy?.cancel();
     // Detached before the player goes away so neither keeps a dead listener.
     _widget.detach();
     ariaHandler?.detach();
